@@ -1,3 +1,4 @@
+
 //! compress.c -- compress a memory buffer
 //! Copyright (C) 1995-2026 Jean-loup Gailly, Mark Adler
 //! For conditions of distribution and use, see copyright notice in zlib.h
@@ -8,16 +9,27 @@ macro_rules! deflateInit {
                 $strm,
                 $level,
                 c"1.3.2.1-motley".as_ptr(),
-                std::mem::size_of::<z_stream_s>() as i32,
+                core::mem::size_of::<z_stream_s>() as i32,
             )
         }
     };
 }
 
+#[cfg(windows)]
+mod __slate_oldnames {
+    #[link(name = "oldnames")]
+    unsafe extern "C" {}
+}
+
 unsafe extern "C" {
     fn deflate(arg0: *mut z_stream_s, arg1: i32) -> i32;
     fn deflateEnd(arg0: *mut z_stream_s) -> i32;
-    fn deflateInit_(arg0: *mut z_stream_s, arg1: i32, arg2: *const c_char, arg3: i32) -> i32;
+    fn deflateInit_(
+        arg0: *mut z_stream_s,
+        arg1: i32,
+        arg2: *const c_char,
+        arg3: i32,
+    ) -> i32;
 }
 
 use core::ffi::c_char;
@@ -68,14 +80,12 @@ extern "C-unwind" fn compress2_z(
     mut sourceLen: size_t,
     level: i32,
 ) -> i32 {
-    let mut stream: z_stream_s = unsafe { std::mem::zeroed() };
+    let mut stream: z_stream_s = unsafe { core::mem::zeroed() };
     let mut err: i32 = 0;
-    let max: u32 = 4294967295u32;
+    let max: u32 = -1i32 as u32;
     let mut left: size_t = 0;
-    if sourceLen > 0 && source.is_null()
-        || destLen.is_null()
-        || (unsafe { *destLen }) > 0 && dest.is_null()
-    {
+    if sourceLen > 0 && source.is_null() || destLen.is_null()
+        || (unsafe { *destLen }) > 0 && dest.is_null() {
         return -2;
     }
     left = unsafe { *destLen };
@@ -84,8 +94,8 @@ extern "C-unwind" fn compress2_z(
     }
     stream.zalloc = None;
     stream.zfree = None;
-    stream.opaque = std::ptr::null_mut::<()>();
-    err = deflateInit!(std::ptr::addr_of_mut!(stream), level);
+    stream.opaque = core::ptr::null_mut::<()>();
+    err = deflateInit!(core::ptr::addr_of_mut!(stream), level);
     if err != 0 {
         return err;
     }
@@ -95,11 +105,7 @@ extern "C-unwind" fn compress2_z(
     stream.avail_in = 0;
     loop {
         if stream.avail_out == 0 {
-            stream.avail_out = if left > (max as size_t) {
-                max
-            } else {
-                left as u32
-            };
+            stream.avail_out = if left > (max as size_t) { max } else { left as u32 };
             left = left.wrapping_sub(stream.avail_out as size_t);
         }
         if stream.avail_in == 0 {
@@ -112,7 +118,7 @@ extern "C-unwind" fn compress2_z(
         }
         err = unsafe {
             deflate(
-                std::ptr::addr_of_mut!(stream),
+                core::ptr::addr_of_mut!(stream),
                 if sourceLen != 0 { 0i32 } else { 4i32 },
             )
         };
@@ -123,7 +129,7 @@ extern "C-unwind" fn compress2_z(
     unsafe {
         *destLen = (stream.next_out.offset_from(dest as *mut u8) as ptrdiff_t) as size_t;
     }
-    unsafe { deflateEnd(std::ptr::addr_of_mut!(stream)) };
+    unsafe { deflateEnd(core::ptr::addr_of_mut!(stream)) };
     if err == 1 { 0 } else { err }
 }
 
@@ -135,11 +141,10 @@ extern "C-unwind" fn compress2(
     sourceLen: c_ulong,
     level: i32,
 ) -> i32 {
-    let mut ret: i32 = 0;
-    let mut got: size_t = (unsafe { *destLen }) as size_t;
-    ret = compress2_z(
+    let mut got: size_t = unsafe { *destLen as size_t };
+    let ret: i32 = compress2_z(
         dest,
-        std::ptr::addr_of_mut!(got),
+        core::ptr::addr_of_mut!(got),
         source,
         sourceLen as size_t,
         level,
@@ -170,12 +175,6 @@ extern "C-unwind" fn compress(
     compress2(dest, destLen, source, sourceLen, -1i32)
 }
 
-#[cfg(target_pointer_width = "64")]
-const __SLATE_HOIST_compressBound_z: size_t = (18446744073709551615 as size_t);
-
-#[cfg(target_pointer_width = "32")]
-const __SLATE_HOIST_compressBound_z: size_t = (4294967295 as size_t);
-
 ///   If the default memLevel or windowBits for deflateInit() is changed, then
 /// this function needs to be updated.
 #[unsafe(no_mangle)]
@@ -185,38 +184,26 @@ extern "C-unwind" fn compressBound_z(sourceLen: size_t) -> size_t {
         .wrapping_add(sourceLen >> 14i32)
         .wrapping_add(sourceLen >> 25i32)
         .wrapping_add(13);
-    if bound < sourceLen {
-        __SLATE_HOIST_compressBound_z
-    } else {
-        bound
-    }
+    if bound < sourceLen { -1i32 as size_t } else { bound }
 }
 
 #[unsafe(no_mangle)]
 extern "C-unwind" fn compressBound(sourceLen: c_ulong) -> c_ulong {
     let bound: size_t = compressBound_z(sourceLen as size_t);
-    #[cfg(all(target_pointer_width = "64", unix))]
+    #[cfg(any(unix, target_pointer_width = "32"))]
     {
-        if (bound as c_ulong) != (bound as c_ulong) {
-            (18446744073709551615 as c_ulong)
+        return if (bound as c_ulong) != (bound as c_ulong) {
+            -1i32 as c_ulong
         } else {
             bound as c_ulong
-        }
-    }
-    #[cfg(target_pointer_width = "32")]
-    {
-        if (bound as c_ulong) != (bound as c_ulong) {
-            (4294967295 as c_ulong)
-        } else {
-            bound as c_ulong
-        }
+        };
     }
     #[cfg(all(target_pointer_width = "64", windows))]
     {
-        if ((bound as c_ulong) as size_t) != bound {
-            (4294967295 as c_ulong)
+        return if ((bound as c_ulong) as size_t) != bound {
+            -1i32 as c_ulong
         } else {
             bound as c_ulong
-        }
+        };
     }
 }

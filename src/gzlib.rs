@@ -1,24 +1,13 @@
+
 //! gzlib.c -- zlib functions common to reading and writing gzip files
 //! Copyright (C) 2004-2026 Mark Adler
 //! For conditions of distribution and use, see copyright notice in zlib.h
-#[cfg(unix)]
-macro_rules! GT_OFF {
-    ($x:expr) => {{
-        let __v: bool = (std::mem::size_of::<i32>() as size_t)
-            == (std::mem::size_of::<off_t>() as size_t)
-            && ($x) > gz_intmax();
-        __v
-    }};
-}
-
+//! default i/o buffer size -- double this for output when reading (this and
+//! twice this must be able to fit in an unsigned type)
 #[cfg(windows)]
-macro_rules! GT_OFF {
-    ($x:expr) => {{
-        let __v: bool = (std::mem::size_of::<i32>() as size_t)
-            == (std::mem::size_of::<i64>() as size_t)
-            && ($x) > gz_intmax();
-        __v
-    }};
+mod __slate_oldnames {
+    #[link(name = "oldnames")]
+    unsafe extern "C" {}
 }
 
 #[cfg(all(target_pointer_width = "64", windows))]
@@ -38,46 +27,31 @@ unsafe extern "C" {
     ) -> i32;
     fn _wopen(arg0: *const wchar_t, arg1: i32, ...) -> i32;
     fn _lseeki64(arg0: i32, arg1: i64, arg2: i32) -> i64;
-    fn open(arg0: *const c_char, arg1: i32, ...) -> i32;
 }
 
-#[cfg(all(target_os = "macos", feature = "no-vsnprintf"))]
-unsafe extern "C" {
-    fn sprintf(arg0: *mut c_char, arg1: *const c_char, ...) -> i32;
-}
-
-#[cfg(all(
-    any(target_os = "macos", all(target_arch = "arm", windows)),
-    feature = "no-vsnprintf"
-))]
+#[cfg(all(target_arch = "arm", windows, feature = "no-vsnprintf"))]
 unsafe extern "C" {
     fn strcat(arg0: *mut c_char, arg1: *const c_char) -> *mut c_char;
     fn strcpy(arg0: *mut c_char, arg1: *const c_char) -> *mut c_char;
 }
 
-#[cfg(all(target_os = "macos", not(feature = "no-vsnprintf")))]
-unsafe extern "C" {
-    fn snprintf(arg0: *mut c_char, arg1: size_t, arg2: *const c_char, ...) -> i32;
-}
-
-#[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
-unsafe extern "C" {
-    fn strlen(arg0: *const c_char) -> size_t;
-}
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "android",
-    all(target_arch = "arm", windows)
-))]
-unsafe extern "C" {
-    fn malloc(arg0: size_t) -> *mut ();
-    fn free(arg0: *mut ());
-}
-
 #[cfg(all(target_arch = "arm", windows))]
 unsafe extern "C" {
+    fn strlen(arg0: *const c_char) -> size_t;
+    fn free(arg0: *mut ());
+    fn malloc(arg0: size_t) -> *mut ();
     fn wcstombs(arg0: *mut c_char, arg1: *const wchar_t, arg2: size_t) -> size_t;
+}
+
+#[cfg(all(target_env = "gnu", target_pointer_width = "64"))]
+unsafe extern "C" {
+    fn lseek64(arg0: i32, arg1: c_long, arg2: i32) -> c_long;
+}
+
+#[cfg(all(target_pointer_width = "32", unix))]
+unsafe extern "C" {
+    fn lseek64(arg0: i32, arg1: i64, arg2: i32) -> i64;
+    fn fcntl(arg0: i32, arg1: i32, ...) -> i32;
 }
 
 #[cfg(target_os = "macos")]
@@ -88,15 +62,17 @@ unsafe extern "C" {
     fn fcntl(arg0: i32, arg1: i32, ...) -> i32;
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_pointer_width = "32", windows))]
 unsafe extern "C" {
-    fn fcntl(arg0: i32, arg1: i32, ...) -> i32;
+    fn open(arg0: *const c_char, arg1: i32, ...) -> i32;
 }
 
 use core::ffi::c_char;
-#[cfg(all(not(target_os = "macos"), unix))]
+#[cfg(all(not(target_os = "macos"), target_pointer_width = "64", unix))]
 use core::ffi::c_long;
 use core::ffi::c_ulong;
+#[cfg(target_env = "gnu")]
+use slate_support::off64_t;
 #[cfg(unix)]
 use slate_support::off_t;
 use slate_support::size_t;
@@ -126,12 +102,14 @@ struct __crt_multibyte_data {}
 struct internal_state {}
 
 #[cfg(windows)]
-fn __local_stdio_printf_options() -> *mut u64 {
-    unsafe { std::ptr::addr_of_mut!(_OptionsStorage) }
+#[inline(never)]
+#[unsafe(export_name = "__slate_odr___local_stdio_printf_options")]
+extern "C-unwind" fn __local_stdio_printf_options() -> *mut u64 {
+    core::ptr::addr_of_mut!(_OptionsStorage)
 }
 
 #[cfg(windows)]
-static mut _OptionsStorage: u64 = unsafe { std::mem::zeroed() };
+static mut _OptionsStorage: u64 = unsafe { core::mem::zeroed() };
 
 #[cfg(all(windows, feature = "no-vsnprintf"))]
 fn _vsnprintf_l(
@@ -143,7 +121,7 @@ fn _vsnprintf_l(
 ) -> i32 {
     let _Result: i32 = unsafe {
         __stdio_common_vsprintf(
-            *__local_stdio_printf_options() | 1u64,
+            *__local_stdio_printf_options() | 1u64 << 0i32,
             _Buffer,
             _BufferCount,
             _Format,
@@ -154,12 +132,6 @@ fn _vsnprintf_l(
     if _Result < 0 { -1 } else { _Result }
 }
 
-#[cfg(all(target_pointer_width = "64", windows, feature = "no-vsnprintf"))]
-const __SLATE_HOIST__vsprintf_l: size_t = (18446744073709551615 as size_t);
-
-#[cfg(all(target_pointer_width = "32", windows, feature = "no-vsnprintf"))]
-const __SLATE_HOIST__vsprintf_l: size_t = (4294967295 as size_t);
-
 #[cfg(all(windows, feature = "no-vsnprintf"))]
 fn _vsprintf_l(
     _Buffer: *mut c_char,
@@ -167,13 +139,7 @@ fn _vsprintf_l(
     _Locale: *mut __crt_locale_pointers,
     _ArgList: *mut c_char,
 ) -> i32 {
-    _vsnprintf_l(
-        _Buffer,
-        __SLATE_HOIST__vsprintf_l,
-        _Format,
-        _Locale,
-        _ArgList,
-    )
+    _vsnprintf_l(_Buffer, -1i32 as size_t, _Format, _Locale, _ArgList)
 }
 
 #[cfg(all(windows, not(feature = "no-vsnprintf")))]
@@ -185,11 +151,11 @@ fn vsnprintf(
 ) -> i32 {
     let _Result: i32 = unsafe {
         __stdio_common_vsprintf(
-            *__local_stdio_printf_options() | 2u64,
+            *__local_stdio_printf_options() | 1u64 << 1i32,
             _Buffer,
             _BufferCount,
             _Format,
-            std::ptr::null_mut::<__crt_locale_pointers>(),
+            core::ptr::null_mut::<__crt_locale_pointers>(),
             _ArgList,
         )
     };
@@ -200,43 +166,40 @@ fn vsnprintf(
 unsafe extern "C-unwind" fn snprintf(
     _Buffer: *mut c_char,
     _BufferCount: size_t,
-    _Format: *const c_char,
-    mut __va_args: ...
+    mut _Format: *const c_char,
+    mut __va_args: ...,
 ) -> i32 {
-    let mut _Result: i32 = 0;
-    let mut _ArgList: *mut c_char = unsafe { std::mem::zeroed() };
+    #[cfg(target_pointer_width = "64")]
+    let mut _ArgList: *mut c_char = unsafe { core::mem::zeroed() };
     #[cfg(target_pointer_width = "64")]
     {
         unsafe {
-            *std::ptr::addr_of_mut!(_ArgList) =
-                core::mem::transmute::<core::ffi::VaList<'_>, *mut i8>(__va_args.clone());
+            *core::ptr::addr_of_mut!(_ArgList) = core::mem::transmute::<core::ffi::VaList<'_>, *mut i8>(
+                __va_args.clone(),
+            );
         }
     }
-    #[cfg(target_arch = "x86")]
-    {
-        _ArgList = unsafe {
-            (std::ptr::addr_of!(_Format) as *mut c_char).offset(
-                ((std::mem::size_of::<*const c_char>() as size_t)
-                    .wrapping_add(std::mem::size_of::<i32>() as size_t)
-                    .wrapping_sub(1)
-                    & !(std::mem::size_of::<i32>() as size_t).wrapping_sub(1))
-                    as isize,
-            )
-        };
-    }
     #[cfg(target_arch = "arm")]
-    {
-        _ArgList = unsafe {
-            (std::ptr::addr_of!(_Format) as *mut c_char).offset(
-                ((std::mem::size_of::<*const c_char>() as size_t)
+    let mut _ArgList: *mut c_char = unsafe {
+        (core::ptr::addr_of!(_Format) as *mut c_char)
+            .add(
+                ((core::mem::size_of::<*const c_char>() as size_t)
                     .wrapping_add(4)
-                    .wrapping_sub(1)
-                    & (4294967292 as size_t)) as isize,
+                    .wrapping_sub(1) & (!(4i32 - 1i32) as size_t)) as usize,
             )
-        };
-    }
-    _Result = vsnprintf(_Buffer, _BufferCount, _Format, _ArgList);
-    _ArgList = std::ptr::null_mut::<c_char>();
+    };
+    #[cfg(target_arch = "x86")]
+    let mut _ArgList: *mut c_char = unsafe {
+        (core::ptr::addr_of!(_Format) as *mut c_char)
+            .add(
+                ((core::mem::size_of::<*const c_char>() as size_t)
+                    .wrapping_add(core::mem::size_of::<i32>() as size_t)
+                    .wrapping_sub(1)
+                    & !(core::mem::size_of::<i32>() as size_t).wrapping_sub(1)) as usize,
+            )
+    };
+    let _Result: i32 = vsnprintf(_Buffer, _BufferCount, _Format, _ArgList);
+    _ArgList = core::ptr::null_mut::<c_char>();
     _Result
 }
 
@@ -264,15 +227,22 @@ struct z_stream_s {
 struct gzFile_s {
     have: u32,
     next: *mut u8,
-    #[cfg(unix)]
+    #[cfg(all(not(target_env = "gnu"), unix))]
     pos: off_t,
+    #[cfg(target_env = "gnu")]
+    pos: off64_t,
     #[cfg(windows)]
     pos: i64,
 }
 
+// gzip modes, also provide a little integrity check on the passed structure
+// mode set to GZ_WRITE after the file is opened
+// values for gz_state how
+// look for a gzip header
+// copy input directly
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct __SlateRecord_gzguts_h_203 {
+struct __SlateRecord_gzguts_h_170 {
     x: gzFile_s,
     mode: i32,
     fd: i32,
@@ -285,8 +255,10 @@ struct __SlateRecord_gzguts_h_203 {
     junk: i32,
     how: i32,
     again: i32,
-    #[cfg(unix)]
+    #[cfg(all(not(target_env = "gnu"), unix))]
     start: off_t,
+    #[cfg(target_env = "gnu")]
+    start: off64_t,
     #[cfg(windows)]
     start: i64,
     eof: i32,
@@ -294,8 +266,10 @@ struct __SlateRecord_gzguts_h_203 {
     level: i32,
     strategy: i32,
     reset: i32,
-    #[cfg(unix)]
+    #[cfg(all(not(target_env = "gnu"), unix))]
     skip: off_t,
+    #[cfg(target_env = "gnu")]
+    skip: off64_t,
     #[cfg(windows)]
     skip: i64,
     err: i32,
@@ -303,324 +277,249 @@ struct __SlateRecord_gzguts_h_203 {
     strm: z_stream_s,
 }
 
-#[cfg(unix)]
-use slate_support::lseek;
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    all(not(target_arch = "arm"), windows)
-))]
-use slate_support::malloc;
-#[cfg(all(not(target_os = "macos"), unix, not(feature = "no-vsnprintf")))]
-use slate_support::snprintf;
-#[cfg(all(not(target_os = "macos"), unix, feature = "no-vsnprintf"))]
+#[cfg(all(unix, feature = "no-vsnprintf"))]
 use slate_support::sprintf;
-#[cfg(all(
-    not(any(target_os = "macos", all(target_arch = "arm", windows))),
-    feature = "no-vsnprintf"
-))]
-use slate_support::strcat;
-#[cfg(all(
-    not(any(target_os = "macos", all(target_arch = "arm", windows))),
-    feature = "no-vsnprintf"
-))]
-use slate_support::strcpy;
-#[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+#[cfg(all(unix, not(feature = "no-vsnprintf")))]
+use slate_support::snprintf;
+#[cfg(all(not(target_os = "macos"), target_pointer_width = "64", unix))]
+use slate_support::fcntl;
+
+#[cfg(all(target_arch = "aarch64", target_os = "freebsd"))]
+core::arch::global_asm!(".symver __qsort_r_compat, qsort_r@FBSD_1.0");
+
+#[cfg(all(target_arch = "x86_64", target_os = "freebsd"))]
+core::arch::global_asm!(
+    ".symver __qsort_r_compat, qsort_r@FBSD_1.0",
+    options(att_syntax),
+);
+
+#[cfg(all(not(target_env = "gnu"), unix))]
+use slate_support::lseek;
+#[cfg(any(unix, not(target_arch = "arm")))]
 use slate_support::strlen;
+#[cfg(all(any(unix, not(target_arch = "arm")), feature = "no-vsnprintf"))]
+use slate_support::strcpy;
+#[cfg(all(any(unix, not(target_arch = "arm")), feature = "no-vsnprintf"))]
+use slate_support::strcat;
+#[cfg(any(unix, not(target_arch = "arm")))]
+use slate_support::malloc;
 #[cfg(not(any(unix, target_arch = "arm")))]
 use slate_support::wcstombs;
 
 #[cfg(all(windows, feature = "no-vsnprintf"))]
 unsafe extern "C-unwind" fn sprintf(
     _Buffer: *mut c_char,
-    _Format: *const c_char,
-    mut __va_args: ...
+    mut _Format: *const c_char,
+    mut __va_args: ...,
 ) -> i32 {
-    let mut _Result: i32 = 0;
-    let mut _ArgList: *mut c_char = unsafe { std::mem::zeroed() };
+    #[cfg(target_pointer_width = "64")]
+    let mut _ArgList: *mut c_char = unsafe { core::mem::zeroed() };
     #[cfg(target_pointer_width = "64")]
     {
         unsafe {
-            *std::ptr::addr_of_mut!(_ArgList) =
-                core::mem::transmute::<core::ffi::VaList<'_>, *mut i8>(__va_args.clone());
+            *core::ptr::addr_of_mut!(_ArgList) = core::mem::transmute::<core::ffi::VaList<'_>, *mut i8>(
+                __va_args.clone(),
+            );
         }
     }
-    #[cfg(target_arch = "x86")]
-    {
-        _ArgList = unsafe {
-            (std::ptr::addr_of!(_Format) as *mut c_char).offset(
-                ((std::mem::size_of::<*const c_char>() as size_t)
-                    .wrapping_add(std::mem::size_of::<i32>() as size_t)
-                    .wrapping_sub(1)
-                    & !(std::mem::size_of::<i32>() as size_t).wrapping_sub(1))
-                    as isize,
-            )
-        };
-    }
     #[cfg(target_arch = "arm")]
-    {
-        _ArgList = unsafe {
-            (std::ptr::addr_of!(_Format) as *mut c_char).offset(
-                ((std::mem::size_of::<*const c_char>() as size_t)
+    let mut _ArgList: *mut c_char = unsafe {
+        (core::ptr::addr_of!(_Format) as *mut c_char)
+            .add(
+                ((core::mem::size_of::<*const c_char>() as size_t)
                     .wrapping_add(4)
-                    .wrapping_sub(1)
-                    & (4294967292 as size_t)) as isize,
+                    .wrapping_sub(1) & (!(4i32 - 1i32) as size_t)) as usize,
             )
-        };
-    }
-    _Result = _vsprintf_l(
+    };
+    #[cfg(target_arch = "x86")]
+    let mut _ArgList: *mut c_char = unsafe {
+        (core::ptr::addr_of!(_Format) as *mut c_char)
+            .add(
+                ((core::mem::size_of::<*const c_char>() as size_t)
+                    .wrapping_add(core::mem::size_of::<i32>() as size_t)
+                    .wrapping_sub(1)
+                    & !(core::mem::size_of::<i32>() as size_t).wrapping_sub(1)) as usize,
+            )
+    };
+    let _Result: i32 = _vsprintf_l(
         _Buffer,
         _Format,
-        std::ptr::null_mut::<__crt_locale_pointers>(),
+        core::ptr::null_mut::<__crt_locale_pointers>(),
         _ArgList,
     );
-    _ArgList = std::ptr::null_mut::<c_char>();
+    _ArgList = core::ptr::null_mut::<c_char>();
     _Result
 }
 
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-use slate_support::fcntl;
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    all(not(target_arch = "arm"), windows)
-))]
+#[cfg(any(unix, not(target_arch = "arm")))]
 use slate_support::free;
-#[cfg(all(not(target_os = "macos"), unix))]
+#[cfg(all(not(target_os = "macos"), target_pointer_width = "64", unix))]
 use slate_support::open;
 
 /// Reset gzip file state
-fn gz_reset(state: *mut __SlateRecord_gzguts_h_203) {
+fn gz_reset(state: *mut __SlateRecord_gzguts_h_170) {
     unsafe {
         (*state).x.have = 0;
-    }
-    // no output data available
+    } // no output data available
     if (unsafe { (*state).mode }) == 7247 {
         // for reading ...
         unsafe {
             (*state).eof = 0;
-        }
-        // not at end of file
+        } // not at end of file
         unsafe {
             (*state).past = 0;
-        }
-        // have not read past end yet
+        } // have not read past end yet
         unsafe {
             (*state).how = 0;
-        }
-        // look for gzip header
+        } // look for gzip header
         unsafe {
             (*state).junk = -1;
-        }
-    // mark first member
+        } // mark first member
     } else {
         unsafe {
             (*state).reset = 0;
         }
-    }
-    // for writing ...
+    } // for writing ...
     // no deflateReset pending
     unsafe {
         (*state).again = 0;
-    }
-    // no stalled i/o yet
+    } // no stalled i/o yet
     unsafe {
         (*state).skip = 0;
-    }
-    // no seek request pending
-    gz_error(state, 0i32, std::ptr::null::<c_char>()); // clear error
+    } // no seek request pending
+    gz_error(state, 0i32, core::ptr::null::<c_char>()); // clear error
     unsafe {
         (*state).x.pos = 0;
-    }
-    // no uncompressed data yet
+    } // no uncompressed data yet
     unsafe {
         (*state).strm.avail_in = 0;
-    }
-    // no input data yet
+    } // no input data yet
 }
 
 /// Open a gzip file either by name or file descriptor.
 fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
+    let mut state: *mut __SlateRecord_gzguts_h_170 = unsafe { core::mem::zeroed() };
+    #[cfg(windows)]
     let mut len: size_t = 0;
     let mut oflag: i32 = 0;
-    let mut exclusive: i32 = 0;
+    let mut exclusive: bool = false;
     // check input
     if path.is_null() || mode.is_null() {
-        return std::ptr::null_mut::<gzFile_s>();
+        return core::ptr::null_mut::<gzFile_s>();
     }
     // allocate gzFile structure to return
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "freebsd",
-        all(not(target_arch = "arm"), windows)
-    ))]
-    let state: *mut __SlateRecord_gzguts_h_203 = (unsafe {
-        malloc((std::mem::size_of::<__SlateRecord_gzguts_h_203>() as size_t) as usize) as *mut ()
-    }) as *mut __SlateRecord_gzguts_h_203;
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "android",
-        all(target_arch = "arm", windows)
-    ))]
-    let state: *mut __SlateRecord_gzguts_h_203 =
-        (unsafe { malloc(std::mem::size_of::<__SlateRecord_gzguts_h_203>() as size_t) })
-            as *mut __SlateRecord_gzguts_h_203;
+    #[cfg(any(unix, not(target_arch = "arm")))]
+    {
+        state = unsafe {
+            (malloc(
+                (core::mem::size_of::<__SlateRecord_gzguts_h_170>() as size_t) as usize,
+            ) as *mut ()) as *mut __SlateRecord_gzguts_h_170
+        };
+    }
+    #[cfg(all(target_arch = "arm", windows))]
+    {
+        state = unsafe {
+            malloc(core::mem::size_of::<__SlateRecord_gzguts_h_170>() as size_t)
+                as *mut __SlateRecord_gzguts_h_170
+        };
+    }
     if state.is_null() {
-        return std::ptr::null_mut::<gzFile_s>();
+        return core::ptr::null_mut::<gzFile_s>();
     }
     unsafe {
         (*state).size = 0;
-    }
-    // no buffers allocated yet
+    } // no buffers allocated yet
     unsafe {
         (*state).want = 8192;
-    }
-    // requested buffer size
+    } // requested buffer size
     unsafe {
         (*state).err = 0;
-    }
-    // no error yet
+    } // no error yet
     unsafe {
-        (*state).msg = std::ptr::null_mut::<c_char>();
-    }
-    // no error message yet
+        (*state).msg = core::ptr::null_mut::<c_char>();
+    } // no error message yet
     // interpret mode
     unsafe {
         (*state).mode = 0;
-    }
-    unsafe {
         (*state).level = -1;
-    }
-    unsafe {
         (*state).strategy = 0;
-    }
-    unsafe {
         (*state).direct = 0;
     }
     while (unsafe { *mode }) != 0 {
-        if ((unsafe { *mode }) as i32) >= 48 && ((unsafe { *mode }) as i32) <= 57 {
+        if (unsafe { *mode as i32 }) >= (b'0' as i32)
+            && (unsafe { *mode as i32 }) <= (b'9' as i32) {
             unsafe {
-                (*state).level = (*mode as i32) - 48;
+                (*state).level = (*mode as i32) - (b'0' as i32);
             }
         } else {
             '__slate_break_0: {
                 #[cfg(all(windows, not(feature = "no-gzcompress")))]
                 {
-                    match (unsafe { *mode }) as i32 {
-                        114 => unsafe {
-                            (*state).mode = 7247;
-                        },
-                        119 => unsafe {
-                            (*state).mode = 31153;
-                        },
-                        97 => unsafe {
-                            (*state).mode = 1;
-                        },
+                    match unsafe { *mode as i32 } {
+                        114 => {
+                            unsafe {
+                                (*state).mode = 7247;
+                            }
+                        }
+                        119 => {
+                            unsafe {
+                                (*state).mode = 31153;
+                            }
+                        }
+                        97 => {
+                            unsafe {
+                                (*state).mode = 1;
+                            }
+                        }
                         43 => {
                             #[cfg(not(target_arch = "arm"))]
                             {
-                                unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
+                                unsafe {
+                                    free((state as *mut ()) as *mut core::ffi::c_void)
+                                };
                             }
                             #[cfg(target_arch = "arm")]
                             {
                                 unsafe { free(state as *mut ()) };
-                            }
-                            // can't read and write at the same time
-                            return std::ptr::null_mut::<gzFile_s>();
+                            } // can't read and write at the same time
+                            return core::ptr::null_mut::<gzFile_s>();
                         }
                         98 => {
                             break '__slate_break_0; // ignore -- will request binary anyway
                         }
                         120 => {
-                            exclusive = 1;
+                            exclusive = true;
                         }
-                        102 => unsafe {
-                            (*state).strategy = 1;
-                        },
-                        104 => unsafe {
-                            (*state).strategy = 2;
-                        },
-                        82 => unsafe {
-                            (*state).strategy = 3;
-                        },
-                        70 => unsafe {
-                            (*state).strategy = 4;
-                        },
-                        71 => unsafe {
-                            (*state).direct = -1;
-                        },
-                        84 => unsafe {
-                            (*state).direct = 1;
-                        },
-                        _ => {
-                            // could consider as an error, but just ignore
-                        }
-                    }
-                }
-                #[cfg(all(unix, not(feature = "no-gzcompress")))]
-                {
-                    match (unsafe { *mode }) as i32 {
-                        114 => unsafe {
-                            (*state).mode = 7247;
-                        },
-                        119 => unsafe {
-                            (*state).mode = 31153;
-                        },
-                        97 => unsafe {
-                            (*state).mode = 1;
-                        },
-                        43 => {
-                            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-                            {
-                                unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
-                            }
-                            #[cfg(any(target_os = "macos", target_os = "android"))]
-                            {
-                                unsafe { free(state as *mut ()) };
-                            }
-                            // can't read and write at the same time
-                            return std::ptr::null_mut::<gzFile_s>();
-                        }
-                        98 => {
-                            break '__slate_break_0; // ignore -- will request binary anyway
-                        }
-                        101 => {
-                            #[cfg(not(target_env = "gnu"))]
-                            let __v2: i32 = oflag | (slate_support::O_CLOEXEC as i32);
-                            #[cfg(not(target_env = "gnu"))]
-                            {
-                                oflag = __v2;
-                            }
-                            #[cfg(target_env = "gnu")]
-                            {
-                                oflag |= 524288;
+                        102 => {
+                            unsafe {
+                                (*state).strategy = 1;
                             }
                         }
-                        120 => {
-                            exclusive = 1;
+                        104 => {
+                            unsafe {
+                                (*state).strategy = 2;
+                            }
                         }
-                        102 => unsafe {
-                            (*state).strategy = 1;
-                        },
-                        104 => unsafe {
-                            (*state).strategy = 2;
-                        },
-                        82 => unsafe {
-                            (*state).strategy = 3;
-                        },
-                        70 => unsafe {
-                            (*state).strategy = 4;
-                        },
-                        71 => unsafe {
-                            (*state).direct = -1;
-                        },
-                        78 => {
-                            let __v4: i32 = oflag | (slate_support::O_NONBLOCK as i32);
-                            oflag = __v4;
+                        82 => {
+                            unsafe {
+                                (*state).strategy = 3;
+                            }
                         }
-                        84 => unsafe {
-                            (*state).direct = 1;
-                        },
+                        70 => {
+                            unsafe {
+                                (*state).strategy = 4;
+                            }
+                        }
+                        71 => {
+                            unsafe {
+                                (*state).direct = -1;
+                            }
+                        }
+                        84 => {
+                            unsafe {
+                                (*state).direct = 1;
+                            }
+                        }
                         _ => {
                             // could consider as an error, but just ignore
                         }
@@ -628,46 +527,139 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
                 }
                 #[cfg(all(windows, feature = "no-gzcompress"))]
                 {
-                    match (unsafe { *mode }) as i32 {
-                        114 => unsafe {
-                            (*state).mode = 7247;
-                        },
+                    match unsafe { *mode as i32 } {
+                        114 => {
+                            unsafe {
+                                (*state).mode = 7247;
+                            }
+                        }
                         43 => {
                             #[cfg(not(target_arch = "arm"))]
                             {
-                                unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
+                                unsafe {
+                                    free((state as *mut ()) as *mut core::ffi::c_void)
+                                };
                             }
                             #[cfg(target_arch = "arm")]
                             {
                                 unsafe { free(state as *mut ()) };
-                            }
-                            // can't read and write at the same time
-                            return std::ptr::null_mut::<gzFile_s>();
+                            } // can't read and write at the same time
+                            return core::ptr::null_mut::<gzFile_s>();
                         }
                         98 => {
                             break '__slate_break_0; // ignore -- will request binary anyway
                         }
                         120 => {
-                            exclusive = 1;
+                            exclusive = true;
                         }
-                        102 => unsafe {
-                            (*state).strategy = 1;
-                        },
-                        104 => unsafe {
-                            (*state).strategy = 2;
-                        },
-                        82 => unsafe {
-                            (*state).strategy = 3;
-                        },
-                        70 => unsafe {
-                            (*state).strategy = 4;
-                        },
-                        71 => unsafe {
-                            (*state).direct = -1;
-                        },
-                        84 => unsafe {
-                            (*state).direct = 1;
-                        },
+                        102 => {
+                            unsafe {
+                                (*state).strategy = 1;
+                            }
+                        }
+                        104 => {
+                            unsafe {
+                                (*state).strategy = 2;
+                            }
+                        }
+                        82 => {
+                            unsafe {
+                                (*state).strategy = 3;
+                            }
+                        }
+                        70 => {
+                            unsafe {
+                                (*state).strategy = 4;
+                            }
+                        }
+                        71 => {
+                            unsafe {
+                                (*state).direct = -1;
+                            }
+                        }
+                        84 => {
+                            unsafe {
+                                (*state).direct = 1;
+                            }
+                        }
+                        _ => {
+                            // could consider as an error, but just ignore
+                        }
+                    }
+                }
+                #[cfg(all(unix, not(feature = "no-gzcompress")))]
+                {
+                    match unsafe { *mode as i32 } {
+                        114 => {
+                            unsafe {
+                                (*state).mode = 7247;
+                            }
+                        }
+                        119 => {
+                            unsafe {
+                                (*state).mode = 31153;
+                            }
+                        }
+                        97 => {
+                            unsafe {
+                                (*state).mode = 1;
+                            }
+                        }
+                        43 => {
+                            unsafe {
+                                free((state as *mut ()) as *mut core::ffi::c_void)
+                            }; // can't read and write at the same time
+                            return core::ptr::null_mut::<gzFile_s>();
+                        }
+                        98 => {
+                            break '__slate_break_0; // ignore -- will request binary anyway
+                        }
+                        101 => {
+                            #[cfg(not(target_env = "gnu"))]
+                            {
+                                oflag |= slate_support::O_CLOEXEC as i32;
+                            }
+                            #[cfg(target_env = "gnu")]
+                            {
+                                oflag |= 0o2000000;
+                            }
+                        }
+                        120 => {
+                            exclusive = true;
+                        }
+                        102 => {
+                            unsafe {
+                                (*state).strategy = 1;
+                            }
+                        }
+                        104 => {
+                            unsafe {
+                                (*state).strategy = 2;
+                            }
+                        }
+                        82 => {
+                            unsafe {
+                                (*state).strategy = 3;
+                            }
+                        }
+                        70 => {
+                            unsafe {
+                                (*state).strategy = 4;
+                            }
+                        }
+                        71 => {
+                            unsafe {
+                                (*state).direct = -1;
+                            }
+                        }
+                        78 => {
+                            oflag |= slate_support::O_NONBLOCK as i32;
+                        }
+                        84 => {
+                            unsafe {
+                                (*state).direct = 1;
+                            }
+                        }
                         _ => {
                             // could consider as an error, but just ignore
                         }
@@ -675,62 +667,67 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
                 }
                 #[cfg(all(unix, feature = "no-gzcompress"))]
                 {
-                    match (unsafe { *mode }) as i32 {
-                        114 => unsafe {
-                            (*state).mode = 7247;
-                        },
+                    match unsafe { *mode as i32 } {
+                        114 => {
+                            unsafe {
+                                (*state).mode = 7247;
+                            }
+                        }
                         43 => {
-                            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-                            {
-                                unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
-                            }
-                            #[cfg(any(target_os = "macos", target_os = "android"))]
-                            {
-                                unsafe { free(state as *mut ()) };
-                            }
-                            // can't read and write at the same time
-                            return std::ptr::null_mut::<gzFile_s>();
+                            unsafe {
+                                free((state as *mut ()) as *mut core::ffi::c_void)
+                            }; // can't read and write at the same time
+                            return core::ptr::null_mut::<gzFile_s>();
                         }
                         98 => {
                             break '__slate_break_0; // ignore -- will request binary anyway
                         }
                         101 => {
                             #[cfg(not(target_env = "gnu"))]
-                            let __v3: i32 = oflag | (slate_support::O_CLOEXEC as i32);
-                            #[cfg(not(target_env = "gnu"))]
                             {
-                                oflag = __v3;
+                                oflag |= slate_support::O_CLOEXEC as i32;
                             }
                             #[cfg(target_env = "gnu")]
                             {
-                                oflag |= 524288;
+                                oflag |= 0o2000000;
                             }
                         }
                         120 => {
-                            exclusive = 1;
+                            exclusive = true;
                         }
-                        102 => unsafe {
-                            (*state).strategy = 1;
-                        },
-                        104 => unsafe {
-                            (*state).strategy = 2;
-                        },
-                        82 => unsafe {
-                            (*state).strategy = 3;
-                        },
-                        70 => unsafe {
-                            (*state).strategy = 4;
-                        },
-                        71 => unsafe {
-                            (*state).direct = -1;
-                        },
+                        102 => {
+                            unsafe {
+                                (*state).strategy = 1;
+                            }
+                        }
+                        104 => {
+                            unsafe {
+                                (*state).strategy = 2;
+                            }
+                        }
+                        82 => {
+                            unsafe {
+                                (*state).strategy = 3;
+                            }
+                        }
+                        70 => {
+                            unsafe {
+                                (*state).strategy = 4;
+                            }
+                        }
+                        71 => {
+                            unsafe {
+                                (*state).direct = -1;
+                            }
+                        }
                         78 => {
-                            let __v5: i32 = oflag | (slate_support::O_NONBLOCK as i32);
-                            oflag = __v5;
+                            oflag |= slate_support::O_NONBLOCK as i32;
                         }
-                        84 => unsafe {
-                            (*state).direct = 1;
-                        },
+                        84 => {
+                            unsafe {
+                                (*state).direct = 1;
+                            }
+                        }
                         _ => {
                             // could consider as an error, but just ignore
                         }
@@ -738,78 +735,53 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
                 }
             }
         }
-        let __v1: *const c_char = mode;
-        mode = unsafe { __v1.add(1) };
+        mode = unsafe { mode.add(1) };
     }
     // must provide an "r", "w", or "a"
     if (unsafe { (*state).mode }) == 0 {
-        #[cfg(any(
-            target_os = "linux",
-            target_os = "freebsd",
-            all(not(target_arch = "arm"), windows)
-        ))]
+        #[cfg(any(unix, not(target_arch = "arm")))]
         {
             unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
         }
-        #[cfg(any(
-            target_os = "macos",
-            target_os = "android",
-            all(target_arch = "arm", windows)
-        ))]
+        #[cfg(all(target_arch = "arm", windows))]
         {
             unsafe { free(state as *mut ()) };
         }
-        return std::ptr::null_mut::<gzFile_s>();
+        return core::ptr::null_mut::<gzFile_s>();
     }
     // direct is 0, 1 if "T", or -1 if "G" (last "G" or "T" wins)
     if (unsafe { (*state).mode }) == 7247 {
         if (unsafe { (*state).direct }) == 1 {
             // can't force a transparent read
-            #[cfg(any(
-                target_os = "linux",
-                target_os = "freebsd",
-                all(not(target_arch = "arm"), windows)
-            ))]
+            #[cfg(any(unix, not(target_arch = "arm")))]
             {
                 unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
             }
-            #[cfg(any(
-                target_os = "macos",
-                target_os = "android",
-                all(target_arch = "arm", windows)
-            ))]
+            #[cfg(all(target_arch = "arm", windows))]
             {
                 unsafe { free(state as *mut ()) };
             }
-            return std::ptr::null_mut::<gzFile_s>();
+            return core::ptr::null_mut::<gzFile_s>();
         }
         if (unsafe { (*state).direct }) == 0 {
             unsafe {
                 (*state).direct = 1;
             }
         }
-    // default when reading is auto-detect of gzip vs. transparent --
-    // start with a transparent assumption in case of an empty file
+        // default when reading is auto-detect of gzip vs. transparent --
+        // start with a transparent assumption in case of an empty file
     } else {
         if (unsafe { (*state).direct }) == -1 {
             // "G" has no meaning when writing -- disallow it
-            #[cfg(any(
-                target_os = "linux",
-                target_os = "freebsd",
-                all(not(target_arch = "arm"), windows)
-            ))]
+            #[cfg(any(unix, not(target_arch = "arm")))]
             {
                 unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
             }
-            #[cfg(any(
-                target_os = "macos",
-                target_os = "android",
-                all(target_arch = "arm", windows)
-            ))]
+            #[cfg(all(target_arch = "arm", windows))]
             {
                 unsafe { free(state as *mut ()) };
             }
-            return std::ptr::null_mut::<gzFile_s>();
+            return core::ptr::null_mut::<gzFile_s>();
         }
     }
     // if reading, direct == 1 for auto-detect, -1 for gzip only; if writing or
@@ -822,95 +794,80 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
             {
                 len = unsafe {
                     wcstombs(
-                        std::ptr::null_mut::<c_char>() as *mut core::ffi::c_char,
+                        core::ptr::null_mut::<c_char>() as *mut core::ffi::c_char,
                         (path as *const wchar_t) as *const u16,
                         (0 as size_t) as usize,
                     ) as u64
                 };
             }
+            #[cfg(target_arch = "arm")]
+            {
+                len = unsafe {
+                    wcstombs(
+                        core::ptr::null_mut::<c_char>(),
+                        path as *const wchar_t,
+                        0 as size_t,
+                    )
+                };
+            }
             #[cfg(target_arch = "x86")]
             {
                 len = unsafe {
                     wcstombs(
-                        std::ptr::null_mut::<c_char>() as *mut core::ffi::c_char,
+                        core::ptr::null_mut::<c_char>() as *mut core::ffi::c_char,
                         (path as *const wchar_t) as *const u16,
                         (0 as size_t) as usize,
                     ) as u32
                 };
             }
-            #[cfg(target_arch = "arm")]
-            {
-                len = unsafe {
-                    wcstombs(
-                        std::ptr::null_mut::<c_char>(),
-                        path as *const wchar_t,
-                        (0 as size_t),
-                    )
-                };
-            }
         } else {
             #[cfg(target_pointer_width = "64")]
             {
-                len = unsafe { strlen((path as *const c_char) as *const core::ffi::c_char) as u64 };
-            }
-            #[cfg(target_arch = "x86")]
-            {
-                len = unsafe { strlen((path as *const c_char) as *const core::ffi::c_char) as u32 };
+                len = unsafe {
+                    strlen((path as *const c_char) as *const core::ffi::c_char) as u64
+                };
             }
             #[cfg(target_arch = "arm")]
             {
                 len = unsafe { strlen(path as *const c_char) };
             }
+            #[cfg(target_arch = "x86")]
+            {
+                len = unsafe {
+                    strlen((path as *const c_char) as *const core::ffi::c_char) as u32
+                };
+            }
         }
     }
-    #[cfg(all(not(target_os = "macos"), target_pointer_width = "64", unix))]
-    {
-        len = unsafe { strlen((path as *const c_char) as *const core::ffi::c_char) as c_ulong };
-    }
-    #[cfg(target_os = "macos")]
-    {
-        len = unsafe { strlen(path as *const c_char) };
-    }
+    #[cfg(all(target_pointer_width = "64", unix))]
+    let len: size_t = unsafe {
+        strlen((path as *const c_char) as *const core::ffi::c_char) as c_ulong
+    };
     #[cfg(all(target_pointer_width = "32", unix))]
-    {
-        len = unsafe { strlen((path as *const c_char) as *const core::ffi::c_char) as u32 };
-    }
+    let len: size_t = unsafe {
+        strlen((path as *const c_char) as *const core::ffi::c_char) as u32
+    };
     unsafe {
-        #[cfg(any(
-            target_os = "linux",
-            target_os = "freebsd",
-            all(not(target_arch = "arm"), windows)
-        ))]
+        #[cfg(any(unix, not(target_arch = "arm")))]
         {
-            (*state).path = (malloc(len.wrapping_add(1) as usize) as *mut ()) as *mut c_char;
+            (*state).path = (malloc(len.wrapping_add(1) as usize) as *mut ())
+                as *mut c_char;
         }
-        #[cfg(any(
-            target_os = "macos",
-            target_os = "android",
-            all(target_arch = "arm", windows)
-        ))]
+        #[cfg(all(target_arch = "arm", windows))]
         {
             (*state).path = malloc(len.wrapping_add(1)) as *mut c_char;
         }
     }
-    if unsafe { (*state).path }.is_null() {
-        #[cfg(any(
-            target_os = "linux",
-            target_os = "freebsd",
-            all(not(target_arch = "arm"), windows)
-        ))]
+    if unsafe { (*state).path.is_null() } {
+        #[cfg(any(unix, not(target_arch = "arm")))]
         {
             unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
         }
-        #[cfg(any(
-            target_os = "macos",
-            target_os = "android",
-            all(target_arch = "arm", windows)
-        ))]
+        #[cfg(all(target_arch = "arm", windows))]
         {
             unsafe { free(state as *mut ()) };
         }
-        return std::ptr::null_mut::<gzFile_s>();
+        return core::ptr::null_mut::<gzFile_s>();
     }
     #[cfg(windows)]
     {
@@ -926,6 +883,16 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
                         ) as u64
                     };
                 }
+                #[cfg(target_arch = "arm")]
+                {
+                    unsafe {
+                        wcstombs(
+                            (*state).path,
+                            path as *const wchar_t,
+                            len.wrapping_add(1),
+                        )
+                    };
+                }
                 #[cfg(target_arch = "x86")]
                 {
                     unsafe {
@@ -935,10 +902,6 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
                             len.wrapping_add(1) as usize,
                         ) as u32
                     };
-                }
-                #[cfg(target_arch = "arm")]
-                {
-                    unsafe { wcstombs((*state).path, path as *const wchar_t, len.wrapping_add(1)) };
                 }
             } else {
                 unsafe {
@@ -972,7 +935,7 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
             }
         }
     }
-    #[cfg(all(not(target_os = "macos"), unix, not(feature = "no-vsnprintf")))]
+    #[cfg(all(unix, not(feature = "no-vsnprintf")))]
     {
         unsafe {
             snprintf(
@@ -983,7 +946,7 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
             ) as i32
         };
     }
-    #[cfg(all(not(target_os = "macos"), unix, feature = "no-vsnprintf"))]
+    #[cfg(all(unix, feature = "no-vsnprintf"))]
     {
         unsafe {
             strcpy(
@@ -992,91 +955,104 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
             ) as *mut c_char
         };
     }
-    #[cfg(all(target_os = "macos", not(feature = "no-vsnprintf")))]
-    {
-        unsafe {
-            snprintf(
-                (*state).path,
-                len.wrapping_add(1),
-                c"%s".as_ptr(),
-                path as *const c_char,
-            )
-        };
-    }
-    #[cfg(all(target_os = "macos", feature = "no-vsnprintf"))]
-    {
-        unsafe { strcpy((*state).path, path as *const c_char) };
-    }
     // compute the flags for open()
     #[cfg(windows)]
     {
-        oflag |= 32768
+        oflag |= 0x8000
             | if (unsafe { (*state).mode }) == 7247 {
-                0
+                0x0000
             } else {
-                1 | 256
-                    | if exclusive != 0 { 1024 } else { 0 }
-                    | if (unsafe { (*state).mode }) == 31153 {
-                        512
-                    } else {
-                        8
-                    }
+                0x0001 | 0x0100 | if exclusive { 0x0400 } else { 0 }
+                    | if (unsafe { (*state).mode }) == 31153 { 0x0200 } else { 0x0008 }
             };
     }
-    #[cfg(any(target_env = "musl", target_os = "android"))]
-    let __v9: i32 = oflag
-        | ((slate_support::O_LARGEFILE as i32)
+    #[cfg(any(target_os = "android", target_env = "musl"))]
+    {
+        oflag |= (slate_support::O_LARGEFILE as i32)
             | if (unsafe { (*state).mode }) == 7247 {
                 slate_support::O_RDONLY as i32
             } else {
-                (slate_support::O_WRONLY as i32)
-                    | (slate_support::O_CREAT as i32)
-                    | if exclusive != 0 {
-                        slate_support::O_EXCL as i32
-                    } else {
-                        0
-                    }
+                (slate_support::O_WRONLY as i32) | (slate_support::O_CREAT as i32)
+                    | if exclusive { slate_support::O_EXCL as i32 } else { 0 }
                     | if (unsafe { (*state).mode }) == 31153 {
                         slate_support::O_TRUNC as i32
                     } else {
                         slate_support::O_APPEND as i32
                     }
-            });
-    #[cfg(not(any(target_env = "musl", target_os = "android", windows)))]
-    let __v9: i32 = oflag
-        | if (unsafe { (*state).mode }) == 7247 {
+            };
+    }
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    {
+        oflag |= if (unsafe { (*state).mode }) == 7247 {
             slate_support::O_RDONLY as i32
         } else {
-            (slate_support::O_WRONLY as i32)
-                | (slate_support::O_CREAT as i32)
-                | if exclusive != 0 {
-                    slate_support::O_EXCL as i32
-                } else {
-                    0
-                }
+            (slate_support::O_WRONLY as i32) | (slate_support::O_CREAT as i32)
+                | if exclusive { slate_support::O_EXCL as i32 } else { 0 }
                 | if (unsafe { (*state).mode }) == 31153 {
                     slate_support::O_TRUNC as i32
                 } else {
                     slate_support::O_APPEND as i32
                 }
         };
-    #[cfg(unix)]
+    }
+    #[cfg(all(target_env = "gnu", target_pointer_width = "64"))]
     {
-        oflag = __v9;
+        oflag |= 0
+            | if (unsafe { (*state).mode }) == 7247 {
+                slate_support::O_RDONLY as i32
+            } else {
+                (slate_support::O_WRONLY as i32) | (slate_support::O_CREAT as i32)
+                    | if exclusive { slate_support::O_EXCL as i32 } else { 0 }
+                    | if (unsafe { (*state).mode }) == 31153 {
+                        slate_support::O_TRUNC as i32
+                    } else {
+                        slate_support::O_APPEND as i32
+                    }
+            };
+    }
+    #[cfg(all(target_arch = "arm", unix))]
+    {
+        oflag |= 0o400000
+            | if (unsafe { (*state).mode }) == 7247 {
+                slate_support::O_RDONLY as i32
+            } else {
+                (slate_support::O_WRONLY as i32) | (slate_support::O_CREAT as i32)
+                    | if exclusive { slate_support::O_EXCL as i32 } else { 0 }
+                    | if (unsafe { (*state).mode }) == 31153 {
+                        slate_support::O_TRUNC as i32
+                    } else {
+                        slate_support::O_APPEND as i32
+                    }
+            };
+    }
+    #[cfg(all(target_arch = "x86", unix))]
+    {
+        oflag |= 0o100000
+            | if (unsafe { (*state).mode }) == 7247 {
+                slate_support::O_RDONLY as i32
+            } else {
+                (slate_support::O_WRONLY as i32) | (slate_support::O_CREAT as i32)
+                    | if exclusive { slate_support::O_EXCL as i32 } else { 0 }
+                    | if (unsafe { (*state).mode }) == 31153 {
+                        slate_support::O_TRUNC as i32
+                    } else {
+                        slate_support::O_APPEND as i32
+                    }
+            };
     }
     // open the file with the appropriate flags (or just use fd)
     if fd == -1 {
         unsafe {
-            #[cfg(any(target_os = "macos", windows))]
+            #[cfg(any(target_os = "macos", target_pointer_width = "32", windows))]
             {
-                (*state).fd = open(path as *const c_char, oflag, 438i32);
+                (*state).fd = open(path as *const c_char, oflag, 0o666i32);
             }
-            #[cfg(all(not(target_os = "macos"), unix))]
+            #[cfg(all(not(target_os = "macos"), target_pointer_width = "64", unix))]
             {
                 (*state).fd = open(
                     (path as *const c_char) as *const core::ffi::c_char,
                     oflag as i32,
-                    438i32,
+                    0o666i32,
                 ) as i32;
             }
         }
@@ -1085,7 +1061,11 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
         {
             if fd == -2 {
                 unsafe {
-                    (*state).fd = _wopen(path as *const wchar_t, oflag, 384i32);
+                    (*state).fd = _wopen(
+                        path as *const wchar_t,
+                        oflag,
+                        0x0100i32 | 0x0080i32,
+                    );
                 }
             } else {
                 unsafe {
@@ -1096,18 +1076,18 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
         #[cfg(unix)]
         {
             if oflag & (slate_support::O_NONBLOCK as i32) != 0 {
-                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                #[cfg(all(not(target_os = "macos"), target_pointer_width = "64"))]
                 {
                     unsafe {
                         fcntl(
                             fd as i32,
                             (slate_support::F_SETFL as i32) as i32,
-                            (fcntl(fd as i32, (slate_support::F_GETFL as i32) as i32) as i32)
-                                | (slate_support::O_NONBLOCK as i32),
+                            (fcntl(fd as i32, (slate_support::F_GETFL as i32) as i32)
+                                as i32) | (slate_support::O_NONBLOCK as i32),
                         ) as i32
                     };
                 }
-                #[cfg(any(target_os = "macos", target_os = "android"))]
+                #[cfg(any(target_os = "macos", target_pointer_width = "32"))]
                 {
                     unsafe {
                         fcntl(
@@ -1123,18 +1103,18 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
         #[cfg(all(not(target_env = "gnu"), unix))]
         {
             if oflag & (slate_support::O_CLOEXEC as i32) != 0 {
-                #[cfg(any(target_env = "musl", target_os = "freebsd"))]
+                #[cfg(not(target_os = "macos"))]
                 {
                     unsafe {
                         fcntl(
                             fd as i32,
                             (slate_support::F_SETFD as i32) as i32,
-                            (fcntl(fd as i32, (slate_support::F_GETFD as i32) as i32) as i32)
-                                | (slate_support::O_CLOEXEC as i32),
+                            (fcntl(fd as i32, (slate_support::F_GETFD as i32) as i32)
+                                as i32) | (slate_support::O_CLOEXEC as i32),
                         ) as i32
                     };
                 }
-                #[cfg(any(target_os = "macos", target_os = "android"))]
+                #[cfg(target_os = "macos")]
                 {
                     unsafe {
                         fcntl(
@@ -1149,14 +1129,28 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
         }
         #[cfg(target_env = "gnu")]
         {
-            if oflag & 524288 != 0 {
-                unsafe {
-                    fcntl(
-                        fd as i32,
-                        (slate_support::F_SETFD as i32) as i32,
-                        (fcntl(fd as i32, (slate_support::F_GETFD as i32) as i32) as i32) | 524288,
-                    ) as i32
-                };
+            if oflag & 0o2000000 != 0 {
+                #[cfg(target_pointer_width = "64")]
+                {
+                    unsafe {
+                        fcntl(
+                            fd as i32,
+                            (slate_support::F_SETFD as i32) as i32,
+                            (fcntl(fd as i32, (slate_support::F_GETFD as i32) as i32)
+                                as i32) | 0o2000000,
+                        ) as i32
+                    };
+                }
+                #[cfg(target_pointer_width = "32")]
+                {
+                    unsafe {
+                        fcntl(
+                            fd,
+                            slate_support::F_SETFD as i32,
+                            fcntl(fd, slate_support::F_GETFD as i32) | 0o2000000,
+                        )
+                    };
+                }
             }
         }
         #[cfg(unix)]
@@ -1167,42 +1161,28 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
         }
     }
     if (unsafe { (*state).fd }) == -1 {
-        #[cfg(any(
-            target_os = "linux",
-            target_os = "freebsd",
-            all(not(target_arch = "arm"), windows)
-        ))]
+        #[cfg(any(unix, not(target_arch = "arm")))]
         {
             unsafe { free(((*state).path as *mut ()) as *mut core::ffi::c_void) };
             unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
         }
-        #[cfg(any(
-            target_os = "macos",
-            target_os = "android",
-            all(target_arch = "arm", windows)
-        ))]
+        #[cfg(all(target_arch = "arm", windows))]
         {
             unsafe { free((*state).path as *mut ()) };
             unsafe { free(state as *mut ()) };
         }
-        return std::ptr::null_mut::<gzFile_s>();
+        return core::ptr::null_mut::<gzFile_s>();
     }
     if (unsafe { (*state).mode }) == 1 {
         #[cfg(not(any(unix, target_arch = "arm")))]
         {
-            unsafe {
-                _lseeki64(
-                    (*state).fd,
-                    0i64,
-                    slate_support::windows::Win32::Media::Multimedia::SEEK_END as i32,
-                )
-            };
+            unsafe { _lseeki64((*state).fd, 0i64, slate_support::SEEK_END as i32) };
         }
         #[cfg(all(target_arch = "arm", windows))]
         {
             unsafe { _lseeki64((*state).fd, 0i64, 2i32) };
         }
-        #[cfg(any(target_env = "musl", target_os = "android"))]
+        #[cfg(any(target_os = "android", target_env = "musl"))]
         {
             unsafe {
                 lseek(
@@ -1234,29 +1214,15 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
         }
         #[cfg(all(target_env = "gnu", target_pointer_width = "64"))]
         {
-            unsafe {
-                lseek(
-                    (*state).fd as i32,
-                    (0 as c_long) as i64,
-                    (slate_support::SEEK_END as i32) as i32,
-                ) as c_long
-            };
+            unsafe { lseek64((*state).fd, 0 as c_long, slate_support::SEEK_END as i32) };
         }
         #[cfg(all(target_pointer_width = "32", unix))]
         {
-            unsafe {
-                lseek(
-                    (*state).fd as i32,
-                    (0 as c_long) as i32,
-                    (slate_support::SEEK_END as i32) as i32,
-                ) as c_long
-            };
-        }
-        // so gzoffset() is correct
+            unsafe { lseek64((*state).fd, 0i64, slate_support::SEEK_END as i32) };
+        } // so gzoffset() is correct
         unsafe {
             (*state).mode = 31153;
-        }
-        // simplify later checks
+        } // simplify later checks
     }
     // save the current position for rewinding (only if reading)
     if (unsafe { (*state).mode }) == 7247 {
@@ -1266,14 +1232,14 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
                 (*state).start = _lseeki64(
                     (*state).fd,
                     0i64,
-                    slate_support::windows::Win32::Media::Multimedia::SEEK_CUR as i32,
+                    slate_support::SEEK_CUR as i32,
                 );
             }
             #[cfg(all(target_arch = "arm", windows))]
             {
                 (*state).start = _lseeki64((*state).fd, 0i64, 1i32);
             }
-            #[cfg(any(target_env = "musl", target_os = "android"))]
+            #[cfg(any(target_os = "android", target_env = "musl"))]
             {
                 (*state).start = lseek(
                     (*state).fd as i32,
@@ -1299,19 +1265,19 @@ fn gz_open(path: *const (), fd: i32, mut mode: *const c_char) -> *mut gzFile_s {
             }
             #[cfg(all(target_env = "gnu", target_pointer_width = "64"))]
             {
-                (*state).start = (lseek(
-                    (*state).fd as i32,
-                    (0 as c_long) as i64,
-                    (slate_support::SEEK_CUR as i32) as i32,
-                ) as c_long) as off_t;
+                (*state).start = lseek64(
+                    (*state).fd,
+                    0 as c_long,
+                    slate_support::SEEK_CUR as i32,
+                ) as off64_t;
             }
             #[cfg(all(target_pointer_width = "32", unix))]
             {
-                (*state).start = (lseek(
-                    (*state).fd as i32,
-                    (0 as c_long) as i32,
-                    (slate_support::SEEK_CUR as i32) as i32,
-                ) as c_long) as off_t;
+                (*state).start = lseek64(
+                    (*state).fd,
+                    0i64,
+                    slate_support::SEEK_CUR as i32,
+                ) as off64_t;
             }
         }
         if (unsafe { (*state).start }) == -1 {
@@ -1334,47 +1300,47 @@ extern "C-unwind" fn gzopen(path: *const c_char, mode: *const c_char) -> *mut gz
 
 /// -- see zlib.h --
 #[unsafe(no_mangle)]
-extern "C-unwind" fn gzopen64(path: *const c_char, mode: *const c_char) -> *mut gzFile_s {
+extern "C-unwind" fn gzopen64(
+    path: *const c_char,
+    mode: *const c_char,
+) -> *mut gzFile_s {
     gz_open(path as *const (), -1i32, mode)
 }
 
 /// -- see zlib.h --
 #[unsafe(no_mangle)]
 extern "C-unwind" fn gzdopen(fd: i32, mode: *const c_char) -> *mut gzFile_s {
-    let mut path: *mut c_char = unsafe { std::mem::zeroed() }; // identifier for error messages
+    let mut path: *mut c_char = unsafe {
+        core::mem::zeroed()
+    }; // identifier for error messages
     let __v0: bool = if fd == -1 {
         true
     } else {
-        #[cfg(any(
-            target_os = "linux",
-            target_os = "freebsd",
-            all(not(target_arch = "arm"), windows)
-        ))]
-        let __v1: *mut c_char = (unsafe {
+        #[cfg(any(unix, not(target_arch = "arm")))]
+        let __v1: *mut c_char = unsafe {
+            (malloc(
+                (7 as size_t)
+                    .wrapping_add(
+                        (3 as size_t).wrapping_mul(core::mem::size_of::<i32>() as size_t),
+                    ) as usize,
+            ) as *mut ()) as *mut c_char
+        };
+        #[cfg(all(target_arch = "arm", windows))]
+        let __v1: *mut c_char = unsafe {
             malloc(
                 (7 as size_t)
-                    .wrapping_add((3 as size_t).wrapping_mul(std::mem::size_of::<i32>() as size_t))
-                    as usize,
-            ) as *mut ()
-        }) as *mut c_char;
-        #[cfg(any(
-            target_os = "macos",
-            target_os = "android",
-            all(target_arch = "arm", windows)
-        ))]
-        let __v1: *mut c_char = (unsafe {
-            malloc(
-                (7 as size_t)
-                    .wrapping_add((3 as size_t).wrapping_mul(std::mem::size_of::<i32>() as size_t)),
-            )
-        }) as *mut c_char;
+                    .wrapping_add(
+                        (3 as size_t).wrapping_mul(core::mem::size_of::<i32>() as size_t),
+                    ),
+            ) as *mut c_char
+        };
         path = __v1;
         __v1.is_null()
     };
     if __v0 {
-        return std::ptr::null_mut::<gzFile_s>();
+        return core::ptr::null_mut::<gzFile_s>();
     }
-    #[cfg(all(not(target_os = "macos"), unix, feature = "no-vsnprintf"))]
+    #[cfg(all(unix, feature = "no-vsnprintf"))]
     {
         unsafe {
             sprintf(
@@ -1384,37 +1350,22 @@ extern "C-unwind" fn gzdopen(fd: i32, mode: *const c_char) -> *mut gzFile_s {
             ) as i32
         };
     }
-    #[cfg(all(target_os = "macos", feature = "no-vsnprintf"))]
-    {
-        unsafe { sprintf(path, c"<fd:%d>".as_ptr(), fd) };
-    }
     #[cfg(all(windows, feature = "no-vsnprintf"))]
     {
         unsafe { sprintf(path, c"<fd:%d>".as_ptr(), fd) };
     }
-    #[cfg(all(not(target_os = "macos"), unix, not(feature = "no-vsnprintf")))]
+    #[cfg(all(unix, not(feature = "no-vsnprintf")))]
     {
         unsafe {
             snprintf(
                 path as *mut core::ffi::c_char,
                 (7 as size_t)
-                    .wrapping_add((3 as size_t).wrapping_mul(std::mem::size_of::<i32>() as size_t))
-                    as usize,
+                    .wrapping_add(
+                        (3 as size_t).wrapping_mul(core::mem::size_of::<i32>() as size_t),
+                    ) as usize,
                 c"<fd:%d>".as_ptr() as *const core::ffi::c_char,
                 fd,
             ) as i32
-        };
-    }
-    #[cfg(all(target_os = "macos", not(feature = "no-vsnprintf")))]
-    {
-        unsafe {
-            snprintf(
-                path,
-                (7 as size_t)
-                    .wrapping_add((3 as size_t).wrapping_mul(std::mem::size_of::<i32>() as size_t)),
-                c"<fd:%d>".as_ptr(),
-                fd,
-            )
         };
     }
     #[cfg(all(windows, not(feature = "no-vsnprintf")))]
@@ -1423,26 +1374,20 @@ extern "C-unwind" fn gzdopen(fd: i32, mode: *const c_char) -> *mut gzFile_s {
             snprintf(
                 path,
                 (7 as size_t)
-                    .wrapping_add((3 as size_t).wrapping_mul(std::mem::size_of::<i32>() as size_t)),
+                    .wrapping_add(
+                        (3 as size_t).wrapping_mul(core::mem::size_of::<i32>() as size_t),
+                    ),
                 c"<fd:%d>".as_ptr(),
                 fd,
             )
         };
     }
     let gz: *mut gzFile_s = gz_open(path as *const (), fd, mode);
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "freebsd",
-        all(not(target_arch = "arm"), windows)
-    ))]
+    #[cfg(any(unix, not(target_arch = "arm")))]
     {
         unsafe { free((path as *mut ()) as *mut core::ffi::c_void) };
     }
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "android",
-        all(target_arch = "arm", windows)
-    ))]
+    #[cfg(all(target_arch = "arm", windows))]
     {
         unsafe { free(path as *mut ()) };
     }
@@ -1452,7 +1397,10 @@ extern "C-unwind" fn gzdopen(fd: i32, mode: *const c_char) -> *mut gzFile_s {
 #[cfg(windows)]
 /// -- see zlib.h --
 #[unsafe(no_mangle)]
-extern "C-unwind" fn gzopen_w(path: *const wchar_t, mode: *const c_char) -> *mut gzFile_s {
+extern "C-unwind" fn gzopen_w(
+    path: *const wchar_t,
+    mode: *const c_char,
+) -> *mut gzFile_s {
     gz_open(path as *const (), -2i32, mode)
 }
 
@@ -1465,26 +1413,23 @@ extern "C-unwind" fn gzbuffer(file: *mut gzFile_s, mut size: u32) -> i32 {
     if file.is_null() {
         return -1;
     }
-    if (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).mode }) != 7247
-        && (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).mode }) != 31153
-    {
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
+    if (unsafe { (*state).mode }) != 7247 && (unsafe { (*state).mode }) != 31153 {
         return -1;
     }
     // make sure we haven't already allocated memory
-    if (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).size }) != 0 {
+    if (unsafe { (*state).size }) != 0 {
         return -1;
     }
     // check and set requested size
     if size << 1i32 < size {
         return -1;
-    }
-    // need to be able to double it
+    } // need to be able to double it
     if size < 8 {
         size = 8;
-    }
-    // needed to behave well with flushing
+    } // needed to behave well with flushing
     unsafe {
-        (*(file as *mut __SlateRecord_gzguts_h_203)).want = size;
+        (*state).want = size;
     }
     0
 }
@@ -1497,26 +1442,23 @@ extern "C-unwind" fn gzbuffer(file: *mut gzFile_s, mut size: u32) -> i32 {
     if file.is_null() {
         return -1;
     }
-    if (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).mode }) != 7247
-        && (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).mode }) != 31153
-    {
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
+    if (unsafe { (*state).mode }) != 7247 && (unsafe { (*state).mode }) != 31153 {
         return -1;
     }
     // make sure we haven't already allocated memory
-    if (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).size }) != 0 {
+    if (unsafe { (*state).size }) != 0 {
         return -1;
     }
     // check and set requested size
     if size << 1i32 < size {
         return -1;
-    }
-    // need to be able to double it
+    } // need to be able to double it
     if size < 8 {
         size = 8;
-    }
-    // needed to behave well with flushing
+    } // needed to behave well with flushing
     unsafe {
-        (*(file as *mut __SlateRecord_gzguts_h_203)).want = size;
+        (*state).want = size;
     }
     0
 }
@@ -1528,41 +1470,14 @@ extern "C-unwind" fn gzrewind(file: *mut gzFile_s) -> i32 {
     if file.is_null() {
         return -1;
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     // check that we're reading and that there's no error
     if (unsafe { (*state).mode }) != 7247
-        || (unsafe { (*state).err }) != 0 && (unsafe { (*state).err }) != -5
-    {
+        || (unsafe { (*state).err }) != 0 && (unsafe { (*state).err }) != -5 {
         return -1;
     }
     // back up and start over
-    #[cfg(all(target_env = "gnu", target_pointer_width = "64"))]
-    {
-        if (unsafe {
-            lseek(
-                (*state).fd as i32,
-                ((*state).start as c_long) as i64,
-                (slate_support::SEEK_SET as i32) as i32,
-            ) as c_long
-        }) == -1
-        {
-            return -1;
-        }
-    }
-    #[cfg(all(target_pointer_width = "32", unix))]
-    {
-        if (unsafe {
-            lseek(
-                (*state).fd as i32,
-                ((*state).start as c_long) as i32,
-                (slate_support::SEEK_SET as i32) as i32,
-            ) as c_long
-        }) == -1
-        {
-            return -1;
-        }
-    }
-    #[cfg(any(target_env = "musl", target_os = "android"))]
+    #[cfg(any(target_os = "android", target_env = "musl"))]
     {
         if (unsafe {
             lseek(
@@ -1570,8 +1485,7 @@ extern "C-unwind" fn gzrewind(file: *mut gzFile_s) -> i32 {
                 (*state).start as i64,
                 (slate_support::SEEK_SET as i32) as i32,
             ) as c_long
-        }) == -1
-        {
+        }) == -1 {
             return -1;
         }
     }
@@ -1583,8 +1497,7 @@ extern "C-unwind" fn gzrewind(file: *mut gzFile_s) -> i32 {
                 (*state).start as i64,
                 (slate_support::SEEK_SET as i32) as i32,
             ) as i64
-        }) == -1
-        {
+        }) == -1 {
             return -1;
         }
     }
@@ -1596,21 +1509,35 @@ extern "C-unwind" fn gzrewind(file: *mut gzFile_s) -> i32 {
                 ((*state).start as i64) as i64,
                 (slate_support::SEEK_SET as i32) as i32,
             ) as c_long
-        }) == -1
-        {
+        }) == -1 {
+            return -1;
+        }
+    }
+    #[cfg(all(target_env = "gnu", target_pointer_width = "64"))]
+    {
+        if (unsafe {
+            lseek64(
+                (*state).fd,
+                (*state).start as c_long,
+                slate_support::SEEK_SET as i32,
+            )
+        }) == -1 {
+            return -1;
+        }
+    }
+    #[cfg(all(target_pointer_width = "32", unix))]
+    {
+        if (unsafe {
+            lseek64((*state).fd, (*state).start as i64, slate_support::SEEK_SET as i32)
+        }) == -1 {
             return -1;
         }
     }
     #[cfg(not(any(unix, target_arch = "arm")))]
     {
         if (unsafe {
-            _lseeki64(
-                (*state).fd,
-                (*state).start,
-                slate_support::windows::Win32::Media::Multimedia::SEEK_SET as i32,
-            )
-        }) == -1
-        {
+            _lseeki64((*state).fd, (*state).start, slate_support::SEEK_SET as i32)
+        }) == -1 {
             return -1;
         }
     }
@@ -1624,14 +1551,20 @@ extern "C-unwind" fn gzrewind(file: *mut gzFile_s) -> i32 {
     0
 }
 
-#[cfg(unix)]
+#[cfg(all(not(target_env = "gnu"), unix))]
 type __SlateRet_gzseek64 = off_t;
+
+#[cfg(target_env = "gnu")]
+type __SlateRet_gzseek64 = off64_t;
 
 #[cfg(windows)]
 type __SlateRet_gzseek64 = i64;
 
-#[cfg(unix)]
+#[cfg(all(not(target_env = "gnu"), unix))]
 type __SlateParam_gzseek64_1 = off_t;
+
+#[cfg(target_env = "gnu")]
+type __SlateParam_gzseek64_1 = off64_t;
 
 #[cfg(windows)]
 type __SlateParam_gzseek64_1 = i64;
@@ -1643,16 +1576,11 @@ extern "C-unwind" fn gzseek64(
     mut offset: __SlateParam_gzseek64_1,
     whence: i32,
 ) -> __SlateRet_gzseek64 {
-    let mut n: u32 = 0;
-    #[cfg(unix)]
-    let mut ret: off_t = 0;
-    #[cfg(windows)]
-    let mut ret: i64 = 0;
     // get internal structure and check integrity
     if file.is_null() {
         return -1;
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     if (unsafe { (*state).mode }) != 7247 && (unsafe { (*state).mode }) != 31153 {
         return -1;
     }
@@ -1661,18 +1589,10 @@ extern "C-unwind" fn gzseek64(
         return -1;
     }
     // can only seek from start or relative to current position
-    #[cfg(unix)]
+    #[cfg(any(unix, not(target_arch = "arm")))]
     {
-        if whence != (slate_support::SEEK_SET as i32) && whence != (slate_support::SEEK_CUR as i32)
-        {
-            return -1;
-        }
-    }
-    #[cfg(not(any(unix, target_arch = "arm")))]
-    {
-        if whence != (slate_support::windows::Win32::Media::Multimedia::SEEK_SET as i32)
-            && whence != (slate_support::windows::Win32::Media::Multimedia::SEEK_CUR as i32)
-        {
+        if whence != (slate_support::SEEK_SET as i32)
+            && whence != (slate_support::SEEK_CUR as i32) {
             return -1;
         }
     }
@@ -1683,24 +1603,9 @@ extern "C-unwind" fn gzseek64(
         }
     }
     // normalize offset to a SEEK_CUR specification
-    #[cfg(unix)]
+    #[cfg(any(unix, not(target_arch = "arm")))]
     {
         if whence == (slate_support::SEEK_SET as i32) {
-            offset -= unsafe { (*state).x.pos };
-        } else {
-            offset += if (unsafe { (*state).past }) != 0 {
-                0
-            } else {
-                unsafe { (*state).skip }
-            };
-            unsafe {
-                (*state).skip = 0;
-            }
-        }
-    }
-    #[cfg(not(any(unix, target_arch = "arm")))]
-    {
-        if whence == (slate_support::windows::Win32::Media::Multimedia::SEEK_SET as i32) {
             offset -= unsafe { (*state).x.pos };
         } else {
             offset += if (unsafe { (*state).past }) != 0 {
@@ -1729,95 +1634,73 @@ extern "C-unwind" fn gzseek64(
         }
     }
     // if within raw area while reading, just go there
-    if (unsafe { (*state).mode }) == 7247
-        && (unsafe { (*state).how }) == 1
-        && (unsafe { (*state).x.pos }) + offset >= 0
-    {
-        #[cfg(all(target_env = "gnu", target_pointer_width = "64"))]
-        {
-            ret = (unsafe {
-                lseek(
-                    (*state).fd as i32,
-                    ((offset - ((*state).x.have as off_t)) as c_long) as i64,
-                    (slate_support::SEEK_CUR as i32) as i32,
-                ) as c_long
-            }) as off_t;
-        }
-        #[cfg(all(target_pointer_width = "32", unix))]
-        {
-            ret = (unsafe {
-                lseek(
-                    (*state).fd as i32,
-                    ((offset - ((*state).x.have as off_t)) as c_long) as i32,
-                    (slate_support::SEEK_CUR as i32) as i32,
-                ) as c_long
-            }) as off_t;
-        }
-        #[cfg(any(target_env = "musl", target_os = "android"))]
-        {
-            ret = unsafe {
-                lseek(
-                    (*state).fd as i32,
-                    (offset - ((*state).x.have as off_t)) as i64,
-                    (slate_support::SEEK_CUR as i32) as i32,
-                ) as c_long
-            };
-        }
+    if (unsafe { (*state).mode }) == 7247 && (unsafe { (*state).how }) == 1
+        && (unsafe { (*state).x.pos }) + offset >= 0 {
+        #[cfg(any(target_os = "android", target_env = "musl"))]
+        let ret: off_t = unsafe {
+            lseek(
+                (*state).fd as i32,
+                (offset - ((*state).x.have as off_t)) as i64,
+                (slate_support::SEEK_CUR as i32) as i32,
+            ) as c_long
+        };
         #[cfg(target_os = "macos")]
-        {
-            ret = unsafe {
-                lseek(
-                    (*state).fd as i32,
-                    (offset - ((*state).x.have as off_t)) as i64,
-                    (slate_support::SEEK_CUR as i32) as i32,
-                ) as i64
-            };
-        }
+        let ret: off_t = unsafe {
+            lseek(
+                (*state).fd as i32,
+                (offset - ((*state).x.have as off_t)) as i64,
+                (slate_support::SEEK_CUR as i32) as i32,
+            ) as i64
+        };
         #[cfg(target_os = "freebsd")]
-        {
-            ret = (unsafe {
-                lseek(
-                    (*state).fd as i32,
-                    ((offset - ((*state).x.have as off_t)) as i64) as i64,
-                    (slate_support::SEEK_CUR as i32) as i32,
-                ) as c_long
-            }) as off_t;
-        }
+        let ret: off_t = unsafe {
+            (lseek(
+                (*state).fd as i32,
+                ((offset - ((*state).x.have as off_t)) as i64) as i64,
+                (slate_support::SEEK_CUR as i32) as i32,
+            ) as c_long) as off_t
+        };
+        #[cfg(all(target_env = "gnu", target_pointer_width = "64"))]
+        let ret: off64_t = unsafe {
+            lseek64(
+                (*state).fd,
+                (offset - ((*state).x.have as off64_t)) as c_long,
+                slate_support::SEEK_CUR as i32,
+            ) as off64_t
+        };
+        #[cfg(all(target_pointer_width = "32", unix))]
+        let ret: off64_t = unsafe {
+            lseek64(
+                (*state).fd,
+                (offset - ((*state).x.have as off64_t)) as i64,
+                slate_support::SEEK_CUR as i32,
+            ) as off64_t
+        };
         #[cfg(not(any(unix, target_arch = "arm")))]
-        {
-            ret = unsafe {
-                _lseeki64(
-                    (*state).fd,
-                    offset - ((*state).x.have as i64),
-                    slate_support::windows::Win32::Media::Multimedia::SEEK_CUR as i32,
-                )
-            };
-        }
+        let ret: i64 = unsafe {
+            _lseeki64(
+                (*state).fd,
+                offset - ((*state).x.have as i64),
+                slate_support::SEEK_CUR as i32,
+            )
+        };
         #[cfg(all(target_arch = "arm", windows))]
-        {
-            ret = unsafe { _lseeki64((*state).fd, offset - ((*state).x.have as i64), 1i32) };
-        }
+        let ret: i64 = unsafe {
+            _lseeki64((*state).fd, offset - ((*state).x.have as i64), 1i32)
+        };
         if ret == -1 {
             return -1;
         }
         unsafe {
             (*state).x.have = 0;
-        }
-        unsafe {
             (*state).eof = 0;
-        }
-        unsafe {
             (*state).past = 0;
-        }
-        unsafe {
             (*state).skip = 0;
         }
-        gz_error(state, 0i32, std::ptr::null::<c_char>());
+        gz_error(state, 0i32, core::ptr::null::<c_char>());
         unsafe {
             (*state).strm.avail_in = 0;
-        }
-        unsafe {
-            (*state).x.pos = (*state).x.pos + offset;
+            (*state).x.pos += offset;
         }
         return unsafe { (*state).x.pos };
     }
@@ -1825,69 +1708,70 @@ extern "C-unwind" fn gzseek64(
     if offset < 0 {
         if (unsafe { (*state).mode }) != 7247 {
             return -1;
-        }
-        // writing -- can't go backwards
+        } // writing -- can't go backwards
         offset += unsafe { (*state).x.pos };
         if offset < 0 {
             return -1;
-        }
-        // before start of file!
+        } // before start of file!
         if gzrewind(file) == -1 {
             return -1;
-        }
-        // rewind, then skip to offset
+        } // rewind, then skip to offset
     }
     // if reading, skip what's in output buffer (one less gzgetc() check)
     if (unsafe { (*state).mode }) == 7247 {
-        #[cfg(unix)]
-        {
-            n = if GT_OFF!(unsafe { (*state).x.have })
-                || ((unsafe { (*state).x.have }) as off_t) > offset
-            {
-                offset as u32
-            } else {
-                unsafe { (*state).x.have }
-            };
-        }
+        #[cfg(all(not(target_env = "gnu"), unix))]
+        let __v0: bool = (core::mem::size_of::<i32>() as size_t)
+            == (core::mem::size_of::<off_t>() as size_t)
+            && (unsafe { (*state).x.have }) > gz_intmax();
+        #[cfg(all(not(target_env = "gnu"), unix))]
+        let n: u32 = if __v0 || (unsafe { (*state).x.have as off_t }) > offset {
+            offset as u32
+        } else {
+            unsafe { (*state).x.have }
+        };
+        #[cfg(target_env = "gnu")]
+        let __v1: bool = (core::mem::size_of::<i32>() as size_t)
+            == (core::mem::size_of::<off64_t>() as size_t)
+            && (unsafe { (*state).x.have }) > gz_intmax();
+        #[cfg(target_env = "gnu")]
+        let n: u32 = if __v1 || (unsafe { (*state).x.have as off64_t }) > offset {
+            offset as u32
+        } else {
+            unsafe { (*state).x.have }
+        };
         #[cfg(windows)]
-        {
-            n = if GT_OFF!(unsafe { (*state).x.have })
-                || ((unsafe { (*state).x.have }) as i64) > offset
+        let __v2: bool = (core::mem::size_of::<i32>() as size_t)
+            == (core::mem::size_of::<i64>() as size_t)
+            && (unsafe { (*state).x.have }) > gz_intmax();
+        #[cfg(windows)]
+        let n: u32 = if __v2 || (unsafe { (*state).x.have as i64 }) > offset {
+            offset as u32
+        } else {
+            unsafe { (*state).x.have }
+        };
+        unsafe {
+            (*state).x.have = (*state).x.have.wrapping_sub(n);
+            (*state).x.next = (*state).x.next.add(n as usize);
+            #[cfg(all(not(target_env = "gnu"), unix))]
             {
-                offset as u32
-            } else {
-                unsafe { (*state).x.have }
-            };
-        }
-        let __v11: u32 = unsafe { (*state).x.have };
-        unsafe {
-            (*state).x.have = __v11.wrapping_sub(n);
-        }
-        let __v14: *mut u8 = unsafe { (*state).x.next };
-        unsafe {
-            (*state).x.next = __v14.add(n as usize);
-        }
-        unsafe {
-            #[cfg(all(target_pointer_width = "64", unix))]
-            {
-                (*state).x.pos = (*state).x.pos + (n as off_t);
+                (*state).x.pos += n as off_t;
             }
-            #[cfg(all(target_pointer_width = "32", unix))]
+            #[cfg(target_env = "gnu")]
             {
-                (*state).x.pos = ((*state).x.pos as c_ulong).wrapping_add(n as c_ulong) as off_t;
+                (*state).x.pos += n as off64_t;
             }
             #[cfg(windows)]
             {
-                (*state).x.pos = (*state).x.pos + (n as i64);
+                (*state).x.pos += n as i64;
             }
         }
-        #[cfg(all(target_pointer_width = "64", unix))]
+        #[cfg(all(not(target_env = "gnu"), unix))]
         {
             offset -= n as off_t;
         }
-        #[cfg(all(target_pointer_width = "32", unix))]
+        #[cfg(target_env = "gnu")]
         {
-            offset = (offset as c_ulong).wrapping_sub(n as c_ulong) as off_t;
+            offset -= n as off64_t;
         }
         #[cfg(windows)]
         {
@@ -1898,28 +1782,49 @@ extern "C-unwind" fn gzseek64(
     unsafe {
         (*state).skip = offset;
     }
-    (unsafe { (*state).x.pos }) + offset
+    return (unsafe { (*state).x.pos }) + offset;
 }
 
 #[cfg(unix)]
-type __SlateHoist_gzseek = off_t;
+type __SlateRet_gzseek = off_t;
 
 #[cfg(windows)]
-type __SlateHoist_gzseek = i64;
+type __SlateRet_gzseek = i64;
+
+#[cfg(unix)]
+type __SlateParam_gzseek_1 = off_t;
+
+#[cfg(windows)]
+type __SlateParam_gzseek_1 = i64;
 
 /// -- see zlib.h --
 #[unsafe(no_mangle)]
 extern "C-unwind" fn gzseek(
     file: *mut gzFile_s,
-    offset: __SlateHoist_gzseek,
+    offset: __SlateParam_gzseek_1,
     whence: i32,
-) -> __SlateHoist_gzseek {
-    let ret: __SlateHoist_gzseek = gzseek64(file, offset, whence);
-    if ret == ret { ret } else { -1 }
+) -> __SlateRet_gzseek {
+    #[cfg(all(not(target_env = "gnu"), unix))]
+    let ret: off_t = gzseek64(file, offset, whence);
+    #[cfg(windows)]
+    let ret: i64 = gzseek64(file, offset, whence);
+    #[cfg(not(target_env = "gnu"))]
+    {
+        return if ret == ret { ret } else { -1 };
+    }
+    #[cfg(target_env = "gnu")]
+    let ret: off64_t = gzseek64(file, offset as off64_t, whence);
+    #[cfg(target_env = "gnu")]
+    {
+        return if ret == ((ret as off_t) as off64_t) { ret as off_t } else { -1 };
+    }
 }
 
-#[cfg(unix)]
+#[cfg(all(not(target_env = "gnu"), unix))]
 type __SlateHoist_gztell64 = off_t;
+
+#[cfg(target_env = "gnu")]
+type __SlateHoist_gztell64 = off64_t;
 
 #[cfg(windows)]
 type __SlateHoist_gztell64 = i64;
@@ -1931,34 +1836,45 @@ extern "C-unwind" fn gztell64(file: *mut gzFile_s) -> __SlateHoist_gztell64 {
     if file.is_null() {
         return -1;
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     if (unsafe { (*state).mode }) != 7247 && (unsafe { (*state).mode }) != 31153 {
         return -1;
     }
     // return position
-    (unsafe { (*state).x.pos })
-        + if (unsafe { (*state).past }) != 0 {
-            0
-        } else {
-            unsafe { (*state).skip }
-        }
+    return (unsafe { (*state).x.pos })
+        + if (unsafe { (*state).past }) != 0 { 0 } else { unsafe { (*state).skip } };
 }
 
 #[cfg(unix)]
-type __SlateHoist_gztell = off_t;
+type __SlateRet_gztell = off_t;
 
 #[cfg(windows)]
-type __SlateHoist_gztell = i64;
+type __SlateRet_gztell = i64;
 
 /// -- see zlib.h --
 #[unsafe(no_mangle)]
-extern "C-unwind" fn gztell(file: *mut gzFile_s) -> __SlateHoist_gztell {
-    let ret: __SlateHoist_gztell = gztell64(file);
-    if ret == ret { ret } else { -1 }
+extern "C-unwind" fn gztell(file: *mut gzFile_s) -> __SlateRet_gztell {
+    #[cfg(all(not(target_env = "gnu"), unix))]
+    let ret: off_t = gztell64(file);
+    #[cfg(windows)]
+    let ret: i64 = gztell64(file);
+    #[cfg(not(target_env = "gnu"))]
+    {
+        return if ret == ret { ret } else { -1 };
+    }
+    #[cfg(target_env = "gnu")]
+    let ret: off64_t = gztell64(file);
+    #[cfg(target_env = "gnu")]
+    {
+        return if ret == ((ret as off_t) as off64_t) { ret as off_t } else { -1 };
+    }
 }
 
-#[cfg(unix)]
+#[cfg(all(not(target_env = "gnu"), unix))]
 type __SlateRet_gzoffset64 = off_t;
+
+#[cfg(target_env = "gnu")]
+type __SlateRet_gzoffset64 = off64_t;
 
 #[cfg(windows)]
 type __SlateRet_gzoffset64 = i64;
@@ -1966,45 +1882,26 @@ type __SlateRet_gzoffset64 = i64;
 /// -- see zlib.h --
 #[unsafe(no_mangle)]
 extern "C-unwind" fn gzoffset64(file: *mut gzFile_s) -> __SlateRet_gzoffset64 {
-    #[cfg(unix)]
+    #[cfg(all(not(target_env = "gnu"), unix))]
     let mut offset: off_t = 0;
+    #[cfg(target_env = "gnu")]
+    let mut offset: off64_t = 0;
     #[cfg(windows)]
     let mut offset: i64 = 0;
     // get internal structure and check integrity
     if file.is_null() {
         return -1;
     }
-    if (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).mode }) != 7247
-        && (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).mode }) != 31153
-    {
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
+    if (unsafe { (*state).mode }) != 7247 && (unsafe { (*state).mode }) != 31153 {
         return -1;
     }
     // compute and return effective offset in file
-    #[cfg(all(target_env = "gnu", target_pointer_width = "64"))]
-    {
-        offset = (unsafe {
-            lseek(
-                (*(file as *mut __SlateRecord_gzguts_h_203)).fd as i32,
-                (0 as c_long) as i64,
-                (slate_support::SEEK_CUR as i32) as i32,
-            ) as c_long
-        }) as off_t;
-    }
-    #[cfg(all(target_pointer_width = "32", unix))]
-    {
-        offset = (unsafe {
-            lseek(
-                (*(file as *mut __SlateRecord_gzguts_h_203)).fd as i32,
-                (0 as c_long) as i32,
-                (slate_support::SEEK_CUR as i32) as i32,
-            ) as c_long
-        }) as off_t;
-    }
-    #[cfg(any(target_env = "musl", target_os = "android"))]
+    #[cfg(any(target_os = "android", target_env = "musl"))]
     {
         offset = unsafe {
             lseek(
-                (*(file as *mut __SlateRecord_gzguts_h_203)).fd as i32,
+                (*state).fd as i32,
                 (0 as off_t) as i64,
                 (slate_support::SEEK_CUR as i32) as i32,
             ) as c_long
@@ -2014,7 +1911,7 @@ extern "C-unwind" fn gzoffset64(file: *mut gzFile_s) -> __SlateRet_gzoffset64 {
     {
         offset = unsafe {
             lseek(
-                (*(file as *mut __SlateRecord_gzguts_h_203)).fd as i32,
+                (*state).fd as i32,
                 (0 as off_t) as i64,
                 (slate_support::SEEK_CUR as i32) as i32,
             ) as i64
@@ -2022,65 +1919,78 @@ extern "C-unwind" fn gzoffset64(file: *mut gzFile_s) -> __SlateRet_gzoffset64 {
     }
     #[cfg(target_os = "freebsd")]
     {
-        offset = (unsafe {
-            lseek(
-                (*(file as *mut __SlateRecord_gzguts_h_203)).fd as i32,
+        offset = unsafe {
+            (lseek(
+                (*state).fd as i32,
                 0i64 as i64,
                 (slate_support::SEEK_CUR as i32) as i32,
-            ) as c_long
-        }) as off_t;
+            ) as c_long) as off_t
+        };
+    }
+    #[cfg(all(target_env = "gnu", target_pointer_width = "64"))]
+    {
+        offset = unsafe {
+            lseek64((*state).fd, 0 as c_long, slate_support::SEEK_CUR as i32) as off64_t
+        };
+    }
+    #[cfg(all(target_pointer_width = "32", unix))]
+    {
+        offset = unsafe {
+            lseek64((*state).fd, 0i64, slate_support::SEEK_CUR as i32) as off64_t
+        };
     }
     #[cfg(not(any(unix, target_arch = "arm")))]
     {
-        offset = unsafe {
-            _lseeki64(
-                (*(file as *mut __SlateRecord_gzguts_h_203)).fd,
-                0i64,
-                slate_support::windows::Win32::Media::Multimedia::SEEK_CUR as i32,
-            )
-        };
+        offset = unsafe { _lseeki64((*state).fd, 0i64, slate_support::SEEK_CUR as i32) };
     }
     #[cfg(all(target_arch = "arm", windows))]
     {
-        offset = unsafe { _lseeki64((*(file as *mut __SlateRecord_gzguts_h_203)).fd, 0i64, 1i32) };
+        offset = unsafe { _lseeki64((*state).fd, 0i64, 1i32) };
     }
     if offset == -1 {
         return -1;
     }
-    if (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).mode }) == 7247 {
-        #[cfg(all(target_pointer_width = "64", unix))]
+    if (unsafe { (*state).mode }) == 7247 {
+        #[cfg(all(not(target_env = "gnu"), unix))]
         {
-            offset -=
-                (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).strm.avail_in }) as off_t;
+            offset -= unsafe { (*state).strm.avail_in as off_t };
         }
-        #[cfg(all(target_pointer_width = "32", unix))]
+        #[cfg(target_env = "gnu")]
         {
-            offset = (offset as c_ulong).wrapping_sub(
-                (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).strm.avail_in }) as c_ulong,
-            ) as off_t;
+            offset -= unsafe { (*state).strm.avail_in as off64_t };
         }
         #[cfg(windows)]
         {
-            offset -=
-                (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).strm.avail_in }) as i64;
+            offset -= unsafe { (*state).strm.avail_in as i64 };
         }
-    }
-    // reading
+    } // reading
     // don't count buffered input
-    offset
+    return offset;
 }
 
 #[cfg(unix)]
-type __SlateHoist_gzoffset = off_t;
+type __SlateRet_gzoffset = off_t;
 
 #[cfg(windows)]
-type __SlateHoist_gzoffset = i64;
+type __SlateRet_gzoffset = i64;
 
 /// -- see zlib.h --
 #[unsafe(no_mangle)]
-extern "C-unwind" fn gzoffset(file: *mut gzFile_s) -> __SlateHoist_gzoffset {
-    let ret: __SlateHoist_gzoffset = gzoffset64(file);
-    if ret == ret { ret } else { -1 }
+extern "C-unwind" fn gzoffset(file: *mut gzFile_s) -> __SlateRet_gzoffset {
+    #[cfg(all(not(target_env = "gnu"), unix))]
+    let ret: off_t = gzoffset64(file);
+    #[cfg(windows)]
+    let ret: i64 = gzoffset64(file);
+    #[cfg(not(target_env = "gnu"))]
+    {
+        return if ret == ret { ret } else { -1 };
+    }
+    #[cfg(target_env = "gnu")]
+    let ret: off64_t = gzoffset64(file);
+    #[cfg(target_env = "gnu")]
+    {
+        return if ret == ((ret as off_t) as off64_t) { ret as off_t } else { -1 };
+    }
 }
 
 /// -- see zlib.h --
@@ -2090,16 +2000,12 @@ extern "C-unwind" fn gzeof(file: *mut gzFile_s) -> i32 {
     if file.is_null() {
         return 0;
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     if (unsafe { (*state).mode }) != 7247 && (unsafe { (*state).mode }) != 31153 {
         return 0;
     }
     // return end-of-file state
-    if (unsafe { (*state).mode }) == 7247 {
-        unsafe { (*state).past }
-    } else {
-        0
-    }
+    if (unsafe { (*state).mode }) == 7247 { unsafe { (*state).past } } else { 0 }
 }
 
 /// -- see zlib.h --
@@ -2107,11 +2013,11 @@ extern "C-unwind" fn gzeof(file: *mut gzFile_s) -> i32 {
 extern "C-unwind" fn gzerror(file: *mut gzFile_s, errnum: *mut i32) -> *const c_char {
     // get internal structure and check integrity
     if file.is_null() {
-        return std::ptr::null::<c_char>();
+        return core::ptr::null::<c_char>();
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     if (unsafe { (*state).mode }) != 7247 && (unsafe { (*state).mode }) != 31153 {
-        return std::ptr::null::<c_char>();
+        return core::ptr::null::<c_char>();
     }
     // return error information
     if !errnum.is_null() {
@@ -2122,10 +2028,12 @@ extern "C-unwind" fn gzerror(file: *mut gzFile_s, errnum: *mut i32) -> *const c_
     (if (unsafe { (*state).err }) == -4 {
         c"out of memory".as_ptr() as *mut c_char
     } else {
-        if unsafe { (*state).msg }.is_null() {
-            c"".as_ptr() as *mut c_char
-        } else {
-            unsafe { (*state).msg }
+        unsafe {
+            if (*state).msg.is_null() {
+                c"".as_ptr() as *mut c_char
+            } else {
+                (*state).msg
+            }
         }
     }) as *const c_char
 }
@@ -2137,7 +2045,7 @@ extern "C-unwind" fn gzclearerr(file: *mut gzFile_s) {
     if file.is_null() {
         return;
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     if (unsafe { (*state).mode }) != 7247 && (unsafe { (*state).mode }) != 31153 {
         return;
     }
@@ -2145,12 +2053,10 @@ extern "C-unwind" fn gzclearerr(file: *mut gzFile_s) {
     if (unsafe { (*state).mode }) == 7247 {
         unsafe {
             (*state).eof = 0;
-        }
-        unsafe {
             (*state).past = 0;
         }
     }
-    gz_error(state, 0i32, std::ptr::null::<c_char>());
+    gz_error(state, 0i32, core::ptr::null::<c_char>());
 }
 
 /// Create an error message in allocated memory and set state->err and
@@ -2161,32 +2067,24 @@ extern "C-unwind" fn gzclearerr(file: *mut gzFile_s) {
 /// out of memory.
 #[unsafe(no_mangle)]
 extern "C-unwind" fn gz_error(
-    state: *mut __SlateRecord_gzguts_h_203,
+    state: *mut __SlateRecord_gzguts_h_170,
     err: i32,
     msg: *const c_char,
 ) {
     // free previously allocated message and clear
-    if !unsafe { (*state).msg }.is_null() {
+    if !unsafe { (*state).msg.is_null() } {
         if (unsafe { (*state).err }) != -4 {
-            #[cfg(any(
-                target_os = "linux",
-                target_os = "freebsd",
-                all(not(target_arch = "arm"), windows)
-            ))]
+            #[cfg(any(unix, not(target_arch = "arm")))]
             {
                 unsafe { free(((*state).msg as *mut ()) as *mut core::ffi::c_void) };
             }
-            #[cfg(any(
-                target_os = "macos",
-                target_os = "android",
-                all(target_arch = "arm", windows)
-            ))]
+            #[cfg(all(target_arch = "arm", windows))]
             {
                 unsafe { free((*state).msg as *mut ()) };
             }
         }
         unsafe {
-            (*state).msg = std::ptr::null_mut::<c_char>();
+            (*state).msg = core::ptr::null_mut::<c_char>();
         }
     }
     // if fatal, set state->x.have to 0 so that the gzgetc() macro fails
@@ -2207,49 +2105,39 @@ extern "C-unwind" fn gz_error(
         return;
     }
     // construct error message with path
-    #[cfg(any(
-        all(target_os = "linux", target_pointer_width = "64"),
-        target_os = "freebsd"
-    ))]
-    let __v0: *mut c_char = (unsafe {
-        malloc(
-            (strlen(((*state).path as *const c_char) as *const core::ffi::c_char) as c_ulong)
+    #[cfg(all(target_pointer_width = "64", unix))]
+    let __v0: *mut c_char = unsafe {
+        (malloc(
+            (strlen(((*state).path as *const c_char) as *const core::ffi::c_char)
+                    as c_ulong)
                 .wrapping_add(strlen(msg as *const core::ffi::c_char) as c_ulong)
                 .wrapping_add(3) as usize,
-        ) as *mut ()
-    }) as *mut c_char;
-    #[cfg(any(target_arch = "x86", all(target_arch = "arm", unix)))]
-    let __v0: *mut c_char = (unsafe {
-        malloc(
+        ) as *mut ()) as *mut c_char
+    };
+    #[cfg(any(all(target_arch = "arm", unix), target_arch = "x86"))]
+    let __v0: *mut c_char = unsafe {
+        (malloc(
             (strlen(((*state).path as *const c_char) as *const core::ffi::c_char) as u32)
                 .wrapping_add(strlen(msg as *const core::ffi::c_char) as u32)
                 .wrapping_add(3) as usize,
-        ) as *mut ()
-    }) as *mut c_char;
-    #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
-    let __v0: *mut c_char = (unsafe {
+        ) as *mut ()) as *mut c_char
+    };
+    #[cfg(all(target_pointer_width = "64", windows))]
+    let __v0: *mut c_char = unsafe {
+        (malloc(
+            (strlen(((*state).path as *const c_char) as *const core::ffi::c_char) as u64)
+                .wrapping_add(strlen(msg as *const core::ffi::c_char) as u64)
+                .wrapping_add(3) as usize,
+        ) as *mut ()) as *mut c_char
+    };
+    #[cfg(all(target_arch = "arm", windows))]
+    let __v0: *mut c_char = unsafe {
         malloc(
             strlen((*state).path as *const c_char)
                 .wrapping_add(strlen(msg))
                 .wrapping_add(3),
-        )
-    }) as *mut c_char;
-    #[cfg(target_os = "android")]
-    let __v0: *mut c_char = (unsafe {
-        malloc(
-            (strlen(((*state).path as *const c_char) as *const core::ffi::c_char) as c_ulong)
-                .wrapping_add(strlen(msg as *const core::ffi::c_char) as c_ulong)
-                .wrapping_add(3),
-        )
-    }) as *mut c_char;
-    #[cfg(all(target_pointer_width = "64", windows))]
-    let __v0: *mut c_char = (unsafe {
-        malloc(
-            (strlen(((*state).path as *const c_char) as *const core::ffi::c_char) as u64)
-                .wrapping_add(strlen(msg as *const core::ffi::c_char) as u64)
-                .wrapping_add(3) as usize,
-        ) as *mut ()
-    }) as *mut c_char;
+        ) as *mut c_char
+    };
     unsafe {
         (*state).msg = __v0;
     }
@@ -2259,10 +2147,7 @@ extern "C-unwind" fn gz_error(
         }
         return;
     }
-    #[cfg(all(
-        not(any(target_os = "macos", all(target_arch = "arm", windows))),
-        feature = "no-vsnprintf"
-    ))]
+    #[cfg(all(any(unix, not(target_arch = "arm")), feature = "no-vsnprintf"))]
     {
         unsafe {
             strcpy(
@@ -2283,26 +2168,19 @@ extern "C-unwind" fn gz_error(
             ) as *mut c_char
         };
     }
-    #[cfg(all(
-        any(target_os = "macos", all(target_arch = "arm", windows)),
-        feature = "no-vsnprintf"
-    ))]
+    #[cfg(all(target_arch = "arm", windows, feature = "no-vsnprintf"))]
     {
         unsafe { strcpy((*state).msg, (*state).path as *const c_char) };
         unsafe { strcat((*state).msg, c": ".as_ptr()) };
         unsafe { strcat((*state).msg, msg) };
     }
-    #[cfg(all(
-        not(target_os = "macos"),
-        target_pointer_width = "64",
-        unix,
-        not(feature = "no-vsnprintf")
-    ))]
+    #[cfg(all(target_pointer_width = "64", unix, not(feature = "no-vsnprintf")))]
     {
         unsafe {
             snprintf(
                 (*state).msg as *mut core::ffi::c_char,
-                (strlen(((*state).path as *const c_char) as *const core::ffi::c_char) as c_ulong)
+                (strlen(((*state).path as *const c_char) as *const core::ffi::c_char)
+                        as c_ulong)
                     .wrapping_add(strlen(msg as *const core::ffi::c_char) as c_ulong)
                     .wrapping_add(3) as usize,
                 c"%s%s%s".as_ptr() as *const core::ffi::c_char,
@@ -2317,7 +2195,8 @@ extern "C-unwind" fn gz_error(
         unsafe {
             snprintf(
                 (*state).msg as *mut core::ffi::c_char,
-                (strlen(((*state).path as *const c_char) as *const core::ffi::c_char) as u32)
+                (strlen(((*state).path as *const c_char) as *const core::ffi::c_char)
+                        as u32)
                     .wrapping_add(strlen(msg as *const core::ffi::c_char) as u32)
                     .wrapping_add(3) as usize,
                 c"%s%s%s".as_ptr() as *const core::ffi::c_char,
@@ -2327,43 +2206,14 @@ extern "C-unwind" fn gz_error(
             ) as i32
         };
     }
-    #[cfg(all(target_os = "macos", not(feature = "no-vsnprintf")))]
-    {
-        unsafe {
-            snprintf(
-                (*state).msg,
-                strlen((*state).path as *const c_char)
-                    .wrapping_add(strlen(msg))
-                    .wrapping_add(3),
-                c"%s%s%s".as_ptr(),
-                (*state).path,
-                c": ".as_ptr() as *mut c_char,
-                msg,
-            )
-        };
-    }
     #[cfg(all(target_pointer_width = "64", windows, not(feature = "no-vsnprintf")))]
     {
         unsafe {
             snprintf(
                 (*state).msg,
-                (strlen(((*state).path as *const c_char) as *const core::ffi::c_char) as u64)
+                (strlen(((*state).path as *const c_char) as *const core::ffi::c_char)
+                        as u64)
                     .wrapping_add(strlen(msg as *const core::ffi::c_char) as u64)
-                    .wrapping_add(3),
-                c"%s%s%s".as_ptr(),
-                (*state).path,
-                c": ".as_ptr() as *mut c_char,
-                msg,
-            )
-        };
-    }
-    #[cfg(all(target_arch = "x86", windows, not(feature = "no-vsnprintf")))]
-    {
-        unsafe {
-            snprintf(
-                (*state).msg,
-                (strlen(((*state).path as *const c_char) as *const core::ffi::c_char) as u32)
-                    .wrapping_add(strlen(msg as *const core::ffi::c_char) as u32)
                     .wrapping_add(3),
                 c"%s%s%s".as_ptr(),
                 (*state).path,
@@ -2379,6 +2229,22 @@ extern "C-unwind" fn gz_error(
                 (*state).msg,
                 strlen((*state).path as *const c_char)
                     .wrapping_add(strlen(msg))
+                    .wrapping_add(3),
+                c"%s%s%s".as_ptr(),
+                (*state).path,
+                c": ".as_ptr() as *mut c_char,
+                msg,
+            )
+        };
+    }
+    #[cfg(all(target_arch = "x86", windows, not(feature = "no-vsnprintf")))]
+    {
+        unsafe {
+            snprintf(
+                (*state).msg,
+                (strlen(((*state).path as *const c_char) as *const core::ffi::c_char)
+                        as u32)
+                    .wrapping_add(strlen(msg as *const core::ffi::c_char) as u32)
                     .wrapping_add(3),
                 c"%s%s%s".as_ptr(),
                 (*state).path,

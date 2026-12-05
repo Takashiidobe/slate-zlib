@@ -1,6 +1,13 @@
+
 //! gzclose.c -- zlib gzclose() function
 //! Copyright (C) 2004, 2010 Mark Adler
 //! For conditions of distribution and use, see copyright notice in zlib.h
+#[cfg(windows)]
+mod __slate_oldnames {
+    #[link(name = "oldnames")]
+    unsafe extern "C" {}
+}
+
 unsafe extern "C" {
     fn gzclose_r(arg0: *mut gzFile_s) -> i32;
 }
@@ -14,7 +21,9 @@ unsafe extern "C" {
 use core::ffi::c_char;
 #[cfg(not(feature = "no-gzcompress"))]
 use core::ffi::c_ulong;
-#[cfg(unix)]
+#[cfg(target_env = "gnu")]
+use slate_support::off64_t;
+#[cfg(all(not(target_env = "gnu"), unix))]
 use slate_support::off_t;
 
 #[cfg(not(feature = "no-gzcompress"))]
@@ -47,8 +56,10 @@ struct z_stream_s {
 struct gzFile_s {
     have: u32,
     next: *mut u8,
-    #[cfg(unix)]
+    #[cfg(all(not(target_env = "gnu"), unix))]
     pos: off_t,
+    #[cfg(target_env = "gnu")]
+    pos: off64_t,
     #[cfg(windows)]
     pos: i64,
 }
@@ -56,7 +67,7 @@ struct gzFile_s {
 #[cfg(not(feature = "no-gzcompress"))]
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct __SlateRecord_gzguts_h_203 {
+struct __SlateRecord_gzguts_h_170 {
     x: gzFile_s,
     mode: i32,
     fd: i32,
@@ -69,8 +80,10 @@ struct __SlateRecord_gzguts_h_203 {
     junk: i32,
     how: i32,
     again: i32,
-    #[cfg(unix)]
+    #[cfg(all(not(target_env = "gnu"), unix))]
     start: off_t,
+    #[cfg(target_env = "gnu")]
+    start: off64_t,
     #[cfg(windows)]
     start: i64,
     eof: i32,
@@ -78,14 +91,25 @@ struct __SlateRecord_gzguts_h_203 {
     level: i32,
     strategy: i32,
     reset: i32,
-    #[cfg(unix)]
+    #[cfg(all(not(target_env = "gnu"), unix))]
     skip: off_t,
+    #[cfg(target_env = "gnu")]
+    skip: off64_t,
     #[cfg(windows)]
     skip: i64,
     err: i32,
     msg: *mut c_char,
     strm: z_stream_s,
 }
+
+#[cfg(all(target_arch = "aarch64", target_os = "freebsd"))]
+core::arch::global_asm!(".symver __qsort_r_compat, qsort_r@FBSD_1.0");
+
+#[cfg(all(target_arch = "x86_64", target_os = "freebsd"))]
+core::arch::global_asm!(
+    ".symver __qsort_r_compat, qsort_r@FBSD_1.0",
+    options(att_syntax),
+);
 
 #[cfg(not(feature = "no-gzcompress"))]
 /// gzclose() is in a separate file so that it is linked in only if it is used.
@@ -96,7 +120,8 @@ extern "C-unwind" fn gzclose(file: *mut gzFile_s) -> i32 {
     if file.is_null() {
         return -2;
     }
-    let __v0: i32 = if (unsafe { (*(file as *mut __SlateRecord_gzguts_h_203)).mode }) == 7247 {
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
+    let __v0: i32 = if (unsafe { (*state).mode }) == 7247 {
         unsafe { gzclose_r(file) }
     } else {
         unsafe { gzclose_w(file) }

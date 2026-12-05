@@ -1,95 +1,123 @@
+
 //! inflate.c -- zlib decompression
 //! Copyright (C) 1995-2026 Mark Adler
 //! For conditions of distribution and use, see copyright notice in zlib.h
 #[cfg(not(feature = "no-gzip"))]
 macro_rules! CRC2 {
     ($check:expr, $word:expr, $hbuf:expr) => {
-        loop {
-            $hbuf[0] = ($word) as u8;
-            $hbuf[1] = (($word) >> 8i32) as u8;
-            unsafe {
-                $check = crc32($check, $hbuf.as_mut_ptr() as *const u8, 2u32);
-            }
-            if true {
-                break;
-            }
-        }
+        $hbuf[0] = ($word) as u8;
+        $hbuf[1] = (($word) >> 8i32) as u8;
+        $check = unsafe { crc32($check, $hbuf.as_mut_ptr() as *const u8, 2u32) };
     };
 }
 
 #[cfg(not(feature = "no-gzip"))]
 macro_rules! CRC4 {
     ($check:expr, $word:expr, $hbuf:expr) => {
-        loop {
-            $hbuf[0] = ($word) as u8;
-            $hbuf[1] = (($word) >> 8i32) as u8;
-            $hbuf[2] = (($word) >> 16i32) as u8;
-            $hbuf[3] = (($word) >> 24i32) as u8;
-            unsafe {
-                $check = crc32($check, $hbuf.as_mut_ptr() as *const u8, 4u32);
-            }
-            if true {
-                break;
-            }
+        $hbuf[0] = ($word) as u8;
+        $hbuf[1] = (($word) >> 8i32) as u8;
+        $hbuf[2] = (($word) >> 16i32) as u8;
+        $hbuf[3] = (($word) >> 24i32) as u8;
+        $check = unsafe { crc32($check, $hbuf.as_mut_ptr() as *const u8, 4u32) };
+    };
+}
+
+/// Load registers with state in inflate() for speed
+macro_rules! LOAD {
+    ($put:expr, $strm:expr, $left:expr, $next:expr, $have:expr, $hold:expr, $state:expr, $bits:expr) => {
+        $put = unsafe { (*$strm).next_out };
+        $left = unsafe { (*$strm).avail_out };
+        $next = unsafe { (*$strm).next_in };
+        $have = unsafe { (*$strm).avail_in };
+        $hold = unsafe { (*$state).hold };
+        $bits = unsafe { (*$state).bits };
+    };
+}
+
+/// Restore state from registers in inflate()
+macro_rules! RESTORE {
+    ($strm:expr, $put:expr, $left:expr, $next:expr, $have:expr, $state:expr, $hold:expr, $bits:expr) => {
+        unsafe {
+            (*$strm).next_out = $put;
+            (*$strm).avail_out = $left;
+            (*$strm).next_in = $next;
+            (*$strm).avail_in = $have;
+            (*$state).hold = $hold;
+            (*$state).bits = $bits;
         }
     };
 }
 
-#[cfg(all(feature = "zlib-debug", feature = "inflate-allow-invalid"))]
+#[cfg(all(feature = "inflate-allow-invalid", feature = "zlib-debug"))]
 macro_rules! Trace {
-    ($x__0:expr, $x__1:expr) => {
+    ($x__0:expr, $x__1:expr $(, $x:expr)*) => {
         if (unsafe { z_verbose }) >= 0 {
             let _ = std::io::Write::flush(&mut std::io::stdout());
-            unsafe { slate_support::fprintf($x__0, ($x__1) as *const c_char) };
-            unsafe { fflush(std::ptr::null_mut()) };
+            unsafe { slate_support::fprintf($x__0, ($x__1) as *const c_char, $($x,)*) };
+            slate_support::__slate_flush_stdout();
         }
     };
 }
 
 #[cfg(feature = "no-gzip")]
-macro_rules! UPDATE_CHECK {
+macro_rules! UPDATE_CHECK__2 {
     ($check:expr, $buf:expr, $len:expr) => {
         unsafe { adler32($check, ($buf) as *const u8, $len) }
     };
 }
 
 #[cfg(all(target_pointer_width = "64", unix, not(feature = "no-gzip")))]
-macro_rules! UPDATE_CHECK__2 {
-    ($check:expr, $buf:expr, $len:expr, $state:expr) => {{
-        let __v: u64 = if (unsafe { (*$state).flags }) != 0 {
-            unsafe { crc32($check, ($buf) as *const u8, $len) }
-        } else {
-            unsafe { adler32($check, ($buf) as *const u8, $len) }
-        };
-        __v
-    }};
+macro_rules! UPDATE_CHECK {
+    ($check:expr, $buf:expr, $len:expr, $state:expr) => {
+        {
+            let __v: u64 = if (unsafe { (*$state).flags }) != 0 {
+                unsafe { crc32($check, ($buf) as *const u8, $len) }
+            } else {
+                unsafe { adler32($check, ($buf) as *const u8, $len) }
+            };
+            __v
+        }
+    };
 }
 
 #[cfg(all(any(target_pointer_width = "32", windows), not(feature = "no-gzip")))]
-macro_rules! UPDATE_CHECK__2 {
-    ($check:expr, $buf:expr, $len:expr, $state:expr) => {{
-        let __v: u32 = if (unsafe { (*$state).flags }) != 0 {
-            unsafe { crc32($check, ($buf) as *const u8, $len) }
-        } else {
-            unsafe { adler32($check, ($buf) as *const u8, $len) }
-        };
-        __v
-    }};
+macro_rules! UPDATE_CHECK {
+    ($check:expr, $buf:expr, $len:expr, $state:expr) => {
+        {
+            let __v: u32 = if (unsafe { (*$state).flags }) != 0 {
+                unsafe { crc32($check, ($buf) as *const u8, $len) }
+            } else {
+                unsafe { adler32($check, ($buf) as *const u8, $len) }
+            };
+            __v
+        }
+    };
 }
 
+/// Reverse the bytes in a 32-bit value
 macro_rules! ZSWAP32 {
     ($q:expr) => {
-        (($q) >> 24i32 & 255)
-            .wrapping_add(($q) >> 8i32 & 65280)
-            .wrapping_add((($q) & 65280) << 8i32)
-            .wrapping_add((($q) & 255) << 24i32)
+        (($q) >> 24i32 & 0xff)
+            .wrapping_add(($q) >> 8i32 & 0xff00)
+            .wrapping_add((($q) & 0xff00) << 8i32)
+            .wrapping_add((($q) & 0xff) << 24i32)
     };
+}
+
+#[cfg(windows)]
+mod __slate_oldnames {
+    #[link(name = "oldnames")]
+    unsafe extern "C" {}
+}
+
+#[cfg(all(target_os = "freebsd", feature = "zlib-debug"))]
+unsafe extern "C" {
+    static mut __stderrp: *mut slate_support::FILE;
 }
 
 #[cfg(feature = "zlib-debug")]
 unsafe extern "C" {
     static mut z_verbose: i32;
-    fn fflush(_0: *mut slate_support::FILE) -> i32;
 }
 
 unsafe extern "C" {
@@ -100,7 +128,7 @@ unsafe extern "C" {
         arg0: u32,
         arg1: *mut u16,
         arg2: u32,
-        arg3: *mut *mut __SlateRecord_inftrees_h_28,
+        arg3: *mut *mut __SlateRecord_inftrees_h_24,
         arg4: *mut u32,
         arg5: *mut u16,
     ) -> i32;
@@ -113,7 +141,7 @@ unsafe extern "C" {
     fn crc32(arg0: c_ulong, arg1: *const u8, arg2: u32) -> c_ulong;
 }
 
-#[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+#[cfg(all(target_arch = "arm", windows, not(feature = "zlib-debug")))]
 unsafe extern "C" {
     fn memcpy(arg0: *mut (), arg1: *const (), arg2: size_t) -> *mut ();
     fn memset(arg0: *mut (), arg1: i32, arg2: size_t) -> *mut ();
@@ -166,9 +194,10 @@ struct gz_header_s {
     done: i32,
 }
 
+// for initializing zalloc, zfree, opaque
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct __SlateRecord_inftrees_h_28 {
+struct __SlateRecord_inftrees_h_24 {
     op: u8,
     bits: u8,
     val: u16,
@@ -197,33 +226,114 @@ struct inflate_state {
     length: u32,
     offset: u32,
     extra: u32,
-    lencode: *const __SlateRecord_inftrees_h_28,
-    distcode: *const __SlateRecord_inftrees_h_28,
+    lencode: *const __SlateRecord_inftrees_h_24,
+    distcode: *const __SlateRecord_inftrees_h_24,
     lenbits: u32,
     distbits: u32,
     ncode: u32,
     nlen: u32,
     ndist: u32,
     have: u32,
-    next: *mut __SlateRecord_inftrees_h_28,
+    next: *mut __SlateRecord_inftrees_h_24,
     lens: [u16; 320],
     work: [u16; 288],
     #[cfg(not(feature = "pkzip-bug"))]
-    codes: [__SlateRecord_inftrees_h_28; 1444],
+    codes: [__SlateRecord_inftrees_h_24; 1444],
     #[cfg(feature = "pkzip-bug")]
-    codes: [__SlateRecord_inftrees_h_28; 1448],
+    codes: [__SlateRecord_inftrees_h_24; 1448],
     sane: i32,
     back: i32,
     was: u32,
 }
 
-#[cfg(target_arch = "x86_64")]
-#[repr(C, align(16))]
-struct __SlateAlignLargeArray<T>(T);
+const CODES: u32 = 0;
+
+const LENS: u32 = 1;
+
+const DISTS: u32 = 2;
+
+const HEAD: u32 = 16180;
+
+#[cfg(not(feature = "no-gzip"))]
+const FLAGS: u32 = 16181;
+
+#[cfg(not(feature = "no-gzip"))]
+const TIME: u32 = 16182;
+
+#[cfg(not(feature = "no-gzip"))]
+const OS: u32 = 16183;
+
+#[cfg(not(feature = "no-gzip"))]
+const EXLEN: u32 = 16184;
+
+#[cfg(not(feature = "no-gzip"))]
+const EXTRA: u32 = 16185;
+
+#[cfg(not(feature = "no-gzip"))]
+const NAME: u32 = 16186;
+
+#[cfg(not(feature = "no-gzip"))]
+const COMMENT: u32 = 16187;
+
+#[cfg(not(feature = "no-gzip"))]
+const HCRC: u32 = 16188;
+
+const DICTID: u32 = 16189;
+
+const DICT: u32 = 16190;
+
+const TYPE: u32 = 16191;
+
+const TYPEDO: u32 = 16192;
+
+const STORED: u32 = 16193;
+
+const COPY_: u32 = 16194;
+
+const COPY: u32 = 16195;
+
+const TABLE: u32 = 16196;
+
+const LENLENS: u32 = 16197;
+
+const CODELENS: u32 = 16198;
+
+const LEN_: u32 = 16199;
+
+const LEN: u32 = 16200;
+
+const LENEXT: u32 = 16201;
+
+const DIST: u32 = 16202;
+
+const DISTEXT: u32 = 16203;
+
+const MATCH: u32 = 16204;
+
+const LIT: u32 = 16205;
+
+const CHECK: u32 = 16206;
+
+#[cfg(not(feature = "no-gzip"))]
+const LENGTH: u32 = 16207;
+
+const DONE: u32 = 16208;
+
+const BAD: u32 = 16209;
+
+const MEM: u32 = 16210;
+
+const SYNC: u32 = 16211;
 
 #[cfg(not(target_arch = "x86_64"))]
 #[repr(C)]
 struct __SlateAlignLargeArray<T>(T);
+
+#[cfg(target_arch = "x86_64")]
+#[repr(C, align(16))]
+struct __SlateAlignLargeArray<T>(T);
+
+unsafe impl<T> Sync for __SlateAlignLargeArray<T> {}
 
 // Change history:
 //
@@ -300,101 +410,73 @@ struct __SlateAlignLargeArray<T>(T);
 //
 // The history for versions after 1.2.0 are in ChangeLog in zlib distribution.
 fn inflateStateCheck(strm: *mut z_stream_s) -> i32 {
-    if strm.is_null() || (unsafe { (*strm).zalloc }) == None || (unsafe { (*strm).zfree }) == None {
+    if strm.is_null() || (unsafe { (*strm).zalloc }) == None
+        || (unsafe { (*strm).zfree }) == None {
         return 1;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
-    if state.is_null()
-        || (unsafe { (*state).strm }) != strm
-        || ((unsafe { (*state).mode }) as u32) < 16180
-        || ((unsafe { (*state).mode }) as u32) > 16211
-    {
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
+    if state.is_null() || (unsafe { (*state).strm }) != strm
+        || (unsafe { (*state).mode }) < HEAD || (unsafe { (*state).mode }) > SYNC {
         return 1;
     }
     0
 }
 
-#[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+#[cfg(any(target_os = "freebsd", all(not(any(target_os = "freebsd", all(target_arch = "arm", windows))), not(feature = "zlib-debug"))))]
 use slate_support::memcpy;
-#[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+#[cfg(any(target_os = "freebsd", all(not(any(target_os = "freebsd", all(target_arch = "arm", windows))), not(feature = "zlib-debug"))))]
 use slate_support::memset;
+
+#[cfg(all(target_arch = "aarch64", target_os = "freebsd"))]
+core::arch::global_asm!(".symver __qsort_r_compat, qsort_r@FBSD_1.0");
+
+#[cfg(all(target_arch = "x86_64", target_os = "freebsd"))]
+core::arch::global_asm!(
+    ".symver __qsort_r_compat, qsort_r@FBSD_1.0",
+    options(att_syntax),
+);
 
 #[unsafe(no_mangle)]
 extern "C-unwind" fn inflateResetKeep(strm: *mut z_stream_s) -> i32 {
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
     unsafe {
         (*state).total = 0;
-    }
-    unsafe {
         (*strm).total_out = 0;
-    }
-    unsafe {
         (*strm).total_in = 0;
-    }
-    unsafe {
-        (*strm).msg = std::ptr::null_mut::<c_char>();
-    }
-    unsafe {
+        (*strm).msg = core::ptr::null_mut::<c_char>();
         (*strm).data_type = 0;
     }
     if (unsafe { (*state).wrap }) != 0 {
         unsafe {
             (*strm).adler = ((*state).wrap & 1) as c_ulong;
         }
-    }
-    // to support ill-conceived Java test suite
+    } // to support ill-conceived Java test suite
     unsafe {
-        (*state).mode = 16180;
-    }
-    unsafe {
+        (*state).mode = HEAD;
         (*state).last = 0;
-    }
-    unsafe {
         (*state).havedict = 0;
-    }
-    unsafe {
         (*state).flags = -1;
-    }
-    unsafe {
         (*state).dmax = 32768;
-    }
-    unsafe {
-        (*state).head = std::ptr::null_mut::<gz_header_s>();
-    }
-    unsafe {
+        (*state).head = core::ptr::null_mut::<gz_header_s>();
         (*state).hold = 0;
-    }
-    unsafe {
         (*state).bits = 0;
     }
-    let __v0: *mut __SlateRecord_inftrees_h_28 =
-        unsafe { (*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28 };
+    let __v0: *mut __SlateRecord_inftrees_h_24 = unsafe { (*state).codes.as_mut_ptr() };
     unsafe {
         (*state).next = __v0;
     }
-    let __v1: *const __SlateRecord_inftrees_h_28 = __v0 as *const __SlateRecord_inftrees_h_28;
+    let __v1: *const __SlateRecord_inftrees_h_24 = __v0
+        as *const __SlateRecord_inftrees_h_24;
     unsafe {
         (*state).distcode = __v1;
-    }
-    unsafe {
         (*state).lencode = __v1;
-    }
-    unsafe {
         (*state).sane = 1;
-    }
-    unsafe {
         (*state).back = -1;
     }
-    #[cfg(feature = "zlib-debug")]
-    {
-        Tracev!(
-            slate_support::stderr(),
-            c"inflate: reset\n".as_ptr() as *mut c_char
-        );
-    }
+    Tracev!(slate_support::stderr(), c"inflate: reset\n".as_ptr() as *mut c_char);
     0
 }
 
@@ -403,14 +485,10 @@ extern "C-unwind" fn inflateReset(strm: *mut z_stream_s) -> i32 {
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
     unsafe {
         (*state).wsize = 0;
-    }
-    unsafe {
         (*state).whave = 0;
-    }
-    unsafe {
         (*state).wnext = 0;
     }
     inflateResetKeep(strm)
@@ -423,7 +501,7 @@ extern "C-unwind" fn inflateReset2(strm: *mut z_stream_s, mut windowBits: i32) -
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
     // extract wrap request from windowBits parameter
     if windowBits < 0 {
         if windowBits < -15 {
@@ -444,17 +522,16 @@ extern "C-unwind" fn inflateReset2(strm: *mut z_stream_s, mut windowBits: i32) -
     if windowBits != 0 && (windowBits < 8 || windowBits > 15) {
         return -2;
     }
-    if !unsafe { (*state).window }.is_null() && (unsafe { (*state).wbits }) != (windowBits as u32) {
-        ZFREE!(strm, unsafe { (*state).window });
+    if !unsafe { (*state).window.is_null() }
+        && (unsafe { (*state).wbits }) != (windowBits as u32) {
         unsafe {
-            (*state).window = std::ptr::null_mut::<u8>();
+            ZFREE!(strm, (*state).window);
+            (*state).window = core::ptr::null_mut::<u8>();
         }
     }
     // update state and reset the rest of it
     unsafe {
         (*state).wrap = wrap;
-    }
-    unsafe {
         (*state).wbits = windowBits as u32;
     }
     inflateReset(strm)
@@ -467,76 +544,55 @@ extern "C-unwind" fn inflateInit2_(
     version: *const c_char,
     stream_size: i32,
 ) -> i32 {
-    let mut ret: i32 = 0;
     if version.is_null()
-        || ((unsafe { *version.add(0) }) as i32)
-            != ((unsafe { *(c"1.3.2.1-motley".as_ptr() as *mut c_char).add(0) }) as i32)
-        || stream_size != (std::mem::size_of::<z_stream_s>() as i32)
-    {
+        || unsafe {
+            (*version.add(0) as i32)
+                != (*(c"1.3.2.1-motley".as_ptr() as *mut c_char).add(0) as i32)
+        } || stream_size != (core::mem::size_of::<z_stream_s>() as i32) {
         return -6;
     }
     if strm.is_null() {
         return -2;
     }
     unsafe {
-        (*strm).msg = std::ptr::null_mut::<c_char>();
-    }
-    // in case we return an error
+        (*strm).msg = core::ptr::null_mut::<c_char>();
+    } // in case we return an error
     if (unsafe { (*strm).zalloc }) == None {
         unsafe {
-            (*strm).zalloc = unsafe {
-                std::mem::transmute::<
-                    *const (),
-                    Option<unsafe extern "C-unwind" fn(*mut (), u32, u32) -> *mut ()>,
-                >(zcalloc as *const ())
-            };
-        }
-        unsafe {
-            (*strm).opaque = std::ptr::null_mut::<()>();
+            (*strm).zalloc = core::mem::transmute::<*const (), Option<unsafe extern "C-unwind" fn(*mut (), u32, u32) -> *mut ()>>(
+                zcalloc as *const (),
+            );
+            (*strm).opaque = core::ptr::null_mut::<()>();
         }
     }
     if (unsafe { (*strm).zfree }) == None {
         unsafe {
-            (*strm).zfree = unsafe {
-                std::mem::transmute::<
-                    *const (),
-                    Option<unsafe extern "C-unwind" fn(*mut (), *mut ())>,
-                >(zcfree as *const ())
-            };
+            (*strm).zfree = core::mem::transmute::<*const (), Option<unsafe extern "C-unwind" fn(*mut (), *mut ())>>(
+                zcfree as *const (),
+            );
         }
     }
-    let state: *mut inflate_state =
-        ZALLOC__2!(strm, 1i32, std::mem::size_of::<inflate_state>() as size_t)
-            as *mut inflate_state;
+    let state: *mut inflate_state = ZALLOC__2!(
+        strm,
+        1i32,
+        core::mem::size_of::<inflate_state>() as size_t
+    ) as *mut inflate_state;
     if state.is_null() {
         return -4;
     }
-    zmemzero!(state, std::mem::size_of::<inflate_state>() as size_t);
-    #[cfg(feature = "zlib-debug")]
-    {
-        Tracev!(
-            slate_support::stderr(),
-            c"inflate: allocated\n".as_ptr() as *mut c_char
-        );
-    }
+    zmemzero!(state, core::mem::size_of::<inflate_state>() as size_t);
+    Tracev!(slate_support::stderr(), c"inflate: allocated\n".as_ptr() as *mut c_char);
     unsafe {
         (*strm).state = state as *mut internal_state;
-    }
-    unsafe {
         (*state).strm = strm;
-    }
-    unsafe {
-        (*state).window = std::ptr::null_mut::<u8>();
-    }
-    unsafe {
-        (*state).mode = 16180;
-    }
-    // to pass state test in inflateReset2()
-    ret = inflateReset2(strm, windowBits);
+        (*state).window = core::ptr::null_mut::<u8>();
+        (*state).mode = HEAD;
+    } // to pass state test in inflateReset2()
+    let ret: i32 = inflateReset2(strm, windowBits);
     if ret != 0 {
         ZFREE!(strm, state);
         unsafe {
-            (*strm).state = std::ptr::null_mut::<internal_state>();
+            (*strm).state = core::ptr::null_mut::<internal_state>();
         }
     }
     ret
@@ -552,24 +608,26 @@ extern "C-unwind" fn inflateInit_(
 }
 
 #[unsafe(no_mangle)]
-extern "C-unwind" fn inflatePrime(strm: *mut z_stream_s, bits: i32, mut value: i32) -> i32 {
+extern "C-unwind" fn inflatePrime(
+    strm: *mut z_stream_s,
+    bits: i32,
+    mut value: i32,
+) -> i32 {
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
     if bits == 0 {
         return 0;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
     if bits < 0 {
         unsafe {
             (*state).hold = 0;
-        }
-        unsafe {
             (*state).bits = 0;
         }
         return 0;
     }
-    if bits > 16 || unsafe { (*state).bits }.wrapping_add(bits as u32) > 32 {
+    if bits > 16 || (unsafe { (*state).bits.wrapping_add(bits as u32) }) > 32 {
         return -2;
     }
     #[cfg(all(target_pointer_width = "64", unix))]
@@ -580,13 +638,9 @@ extern "C-unwind" fn inflatePrime(strm: *mut z_stream_s, bits: i32, mut value: i
     {
         value = (value as c_long) & ((1 as c_long) << bits) - 1;
     }
-    let __v3: c_ulong = unsafe { (*state).hold };
     unsafe {
-        (*state).hold = __v3.wrapping_add((value as c_ulong) << (*state).bits);
-    }
-    let __v6: u32 = unsafe { (*state).bits };
-    unsafe {
-        (*state).bits = __v6.wrapping_add(bits as u32);
+        (*state).hold = (*state).hold.wrapping_add((value as c_ulong) << (*state).bits);
+        (*state).bits = (*state).bits.wrapping_add(bits as u32);
     }
     0
 }
@@ -605,17 +659,17 @@ extern "C-unwind" fn inflatePrime(strm: *mut z_stream_s, bits: i32, mut value: i
 /// The advantage may be dependent on the size of the processor's data caches.
 fn updatewindow(strm: *mut z_stream_s, end: *const u8, mut copy: u32) -> i32 {
     let mut dist: u32 = 0;
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
     // if it hasn't been done already, allocate space for the window
-    if unsafe { (*state).window }.is_null() {
+    if unsafe { (*state).window.is_null() } {
         unsafe {
             (*state).window = ZALLOC!(
                 strm,
                 1u32 << (*state).wbits,
-                std::mem::size_of::<u8>() as size_t
+                core::mem::size_of::<u8>() as size_t
             ) as *mut u8;
         }
-        if unsafe { (*state).window }.is_null() {
+        if unsafe { (*state).window.is_null() } {
             return 1;
         }
     }
@@ -623,32 +677,28 @@ fn updatewindow(strm: *mut z_stream_s, end: *const u8, mut copy: u32) -> i32 {
     if (unsafe { (*state).wsize }) == 0 {
         unsafe {
             (*state).wsize = 1u32 << (*state).wbits;
-        }
-        unsafe {
             (*state).wnext = 0;
-        }
-        unsafe {
             (*state).whave = 0;
         }
     }
     // copy state->wsize or less output bytes into the circular window
     if copy >= unsafe { (*state).wsize } {
-        #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+        #[cfg(any(unix, not(target_arch = "arm")))]
         {
             unsafe {
-                std::ptr::copy_nonoverlapping(
-                    ((end.offset(-((*state).wsize as isize)) as *const ())
+                core::ptr::copy_nonoverlapping(
+                    ((end.sub((*state).wsize as usize) as *const ())
                         as *const core::ffi::c_void) as *const u8,
                     (((*state).window as *mut ()) as *mut core::ffi::c_void) as *mut u8,
                     (((*state).wsize as size_t) as usize) as usize,
                 )
             };
         }
-        #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+        #[cfg(all(target_arch = "arm", windows))]
         {
             unsafe {
-                std::ptr::copy_nonoverlapping(
-                    (end.offset(-((*state).wsize as isize)) as *const ()) as *const u8,
+                core::ptr::copy_nonoverlapping(
+                    (end.sub((*state).wsize as usize) as *const ()) as *const u8,
                     ((*state).window as *mut ()) as *mut u8,
                     ((*state).wsize as size_t) as usize,
                 )
@@ -656,55 +706,53 @@ fn updatewindow(strm: *mut z_stream_s, end: *const u8, mut copy: u32) -> i32 {
         }
         unsafe {
             (*state).wnext = 0;
-        }
-        unsafe {
             (*state).whave = (*state).wsize;
         }
     } else {
-        dist = unsafe { (*state).wsize }.wrapping_sub(unsafe { (*state).wnext });
+        dist = unsafe { (*state).wsize.wrapping_sub((*state).wnext) };
         if dist > copy {
             dist = copy;
         }
-        #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+        #[cfg(any(unix, not(target_arch = "arm")))]
         {
             unsafe {
-                std::ptr::copy_nonoverlapping(
+                core::ptr::copy_nonoverlapping(
                     ((end.sub(copy as usize) as *const ()) as *const core::ffi::c_void)
                         as *const u8,
-                    ((unsafe { (*state).window }.offset((*state).wnext as isize) as *mut ())
+                    (((*state).window.add((*state).wnext as usize) as *mut ())
                         as *mut core::ffi::c_void) as *mut u8,
                     ((dist as size_t) as usize) as usize,
                 )
             };
         }
-        #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+        #[cfg(all(target_arch = "arm", windows))]
         {
             unsafe {
-                std::ptr::copy_nonoverlapping(
+                core::ptr::copy_nonoverlapping(
                     (end.sub(copy as usize) as *const ()) as *const u8,
-                    (unsafe { (*state).window }.offset((*state).wnext as isize) as *mut ())
-                        as *mut u8,
+                    ((*state).window.add((*state).wnext as usize) as *mut ()) as *mut u8,
                     (dist as size_t) as usize,
                 )
             };
         }
         copy = copy.wrapping_sub(dist);
         if copy != 0 {
-            #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+            #[cfg(any(unix, not(target_arch = "arm")))]
             {
                 unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        ((end.sub(copy as usize) as *const ()) as *const core::ffi::c_void)
-                            as *const u8,
-                        (((*state).window as *mut ()) as *mut core::ffi::c_void) as *mut u8,
+                    core::ptr::copy_nonoverlapping(
+                        ((end.sub(copy as usize) as *const ())
+                            as *const core::ffi::c_void) as *const u8,
+                        (((*state).window as *mut ()) as *mut core::ffi::c_void)
+                            as *mut u8,
                         ((copy as size_t) as usize) as usize,
                     )
                 };
             }
-            #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+            #[cfg(all(target_arch = "arm", windows))]
             {
                 unsafe {
-                    std::ptr::copy_nonoverlapping(
+                    core::ptr::copy_nonoverlapping(
                         (end.sub(copy as usize) as *const ()) as *const u8,
                         ((*state).window as *mut ()) as *mut u8,
                         (copy as size_t) as usize,
@@ -713,24 +761,20 @@ fn updatewindow(strm: *mut z_stream_s, end: *const u8, mut copy: u32) -> i32 {
             }
             unsafe {
                 (*state).wnext = copy;
-            }
-            unsafe {
                 (*state).whave = (*state).wsize;
             }
         } else {
-            let __v3: u32 = unsafe { (*state).wnext };
             unsafe {
-                (*state).wnext = __v3.wrapping_add(dist);
+                (*state).wnext = (*state).wnext.wrapping_add(dist);
             }
-            if (unsafe { (*state).wnext }) == unsafe { (*state).wsize } {
+            if unsafe { (*state).wnext == (*state).wsize } {
                 unsafe {
                     (*state).wnext = 0;
                 }
             }
-            if (unsafe { (*state).whave }) < unsafe { (*state).wsize } {
-                let __v6: u32 = unsafe { (*state).whave };
+            if unsafe { (*state).whave < (*state).wsize } {
                 unsafe {
-                    (*state).whave = __v6.wrapping_add(dist);
+                    (*state).whave = (*state).whave.wrapping_add(dist);
                 }
             }
         }
@@ -741,16 +785,10 @@ fn updatewindow(strm: *mut z_stream_s, end: *const u8, mut copy: u32) -> i32 {
 // Macros for inflate():
 // check function to use adler32() for zlib or crc32() for gzip
 // check macros for header crc
-// Load registers with state in inflate() for speed
-// Restore state from registers in inflate()
-// Clear the input bit accumulator
 // Get a byte of input into the bit accumulator, or return from inflate()
 // if there is no input available.
 // Assure that there are at least n bits in the bit accumulator.  If there is
 // not enough available input to do that, then return from inflate().
-// Return the low n bits of the bit accumulator (n < 16)
-// Remove n bits from the bit accumulator
-// Remove zero to seven bits as needed to go to a byte boundary
 // inflate() uses a state machine to process as much input data and generate as
 // much output data as possible before returning.  The state machine is
 // structured roughly as follows:
@@ -831,3253 +869,2937 @@ fn updatewindow(strm: *mut z_stream_s, end: *const u8, mut copy: u32) -> i32 {
 // when flush is set to Z_FINISH, inflate() cannot return Z_OK.  Instead it
 // will return Z_BUF_ERROR if it has not reached the end of the stream.
 #[unsafe(no_mangle)]
-extern "C-unwind" fn inflate(strm: *mut z_stream_s, flush: i32) -> i32 {
+extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
+    let mut state: *mut inflate_state = unsafe { core::mem::zeroed() };
+    let mut next: *mut u8 = unsafe { core::mem::zeroed() }; // next input
+    let mut put: *mut u8 = unsafe { core::mem::zeroed() }; // next output
+    let mut have: u32 = 0;
+    let mut left: u32 = 0; // available input and output
+    let mut hold: c_ulong = 0; // bit buffer
+    let mut bits: u32 = 0; // bits in bit buffer
+    let mut r#in: u32 = 0;
+    let mut out: u32 = 0; // save starting available input and output
+    let mut copy: u32 = 0; // number of stored or match bytes to copy
+    let mut from: *mut u8 = unsafe {
+        core::mem::zeroed()
+    }; // where to copy match bytes from
+    let mut here: __SlateRecord_inftrees_h_24 = unsafe {
+        core::mem::zeroed()
+    }; // current decoding table entry
+    let mut last: __SlateRecord_inftrees_h_24 = unsafe {
+        core::mem::zeroed()
+    }; // parent table entry
+    let mut len: u32 = 0; // length to copy for repeats, bits to drop
+    let mut ret: i32 = 0; // return code
     #[cfg(not(feature = "no-gzip"))]
-    let mut __v292: bool = unsafe { std::mem::zeroed() };
-    #[cfg(not(feature = "no-gzip"))]
-    let mut hbuf: [u8; 4] = unsafe { std::mem::zeroed() };
-    // return code
-    let mut ret: i32 = unsafe { std::mem::zeroed() };
-    // length to copy for repeats, bits to drop
-    let mut len: u32 = unsafe { std::mem::zeroed() };
-    // parent table entry
-    let mut last: std::mem::MaybeUninit<__SlateRecord_inftrees_h_28> =
-        std::mem::MaybeUninit::uninit();
-    let __slate_slot_342: *mut __SlateRecord_inftrees_h_28 =
-        std::ptr::addr_of_mut!(last) as *mut __SlateRecord_inftrees_h_28; // current decoding table entry
-    let mut here: std::mem::MaybeUninit<__SlateRecord_inftrees_h_28> =
-        std::mem::MaybeUninit::uninit();
-    let __slate_slot_343: *mut __SlateRecord_inftrees_h_28 =
-        std::ptr::addr_of_mut!(here) as *mut __SlateRecord_inftrees_h_28; // where to copy match bytes from
-    let mut from: *mut u8 = unsafe { std::mem::zeroed() };
-    // number of stored or match bytes to copy
-    let mut copy: u32 = unsafe { std::mem::zeroed() };
-    // save starting available input and output
-    let mut out: u32 = unsafe { std::mem::zeroed() };
-    let mut r#in: u32 = unsafe { std::mem::zeroed() };
-    // bits in bit buffer
-    let mut bits: u32 = unsafe { std::mem::zeroed() };
-    // bit buffer
-    #[cfg(all(target_pointer_width = "64", unix))]
-    let mut hold: u64 = unsafe { std::mem::zeroed() };
-    #[cfg(any(target_pointer_width = "32", windows))]
-    let mut hold: u32 = unsafe { std::mem::zeroed() };
-    // available input and output
-    let mut left: u32 = unsafe { std::mem::zeroed() };
-    let mut have: u32 = unsafe { std::mem::zeroed() };
-    // next output
-    let mut put: *mut u8 = unsafe { std::mem::zeroed() };
-    // next input
-    let mut next: *mut u8 = unsafe { std::mem::zeroed() };
-    let mut state: *mut inflate_state = unsafe { std::mem::zeroed() };
-    unsafe {
-        if inflateStateCheck(strm) != 0
-            || unsafe { (*strm).next_out }.is_null()
-            || unsafe { (*strm).next_in }.is_null() && (*strm).avail_in != 0
-        {
-            return -2;
-        } else {
-            state = (*strm).state as *mut inflate_state;
-            if ((*state).mode as u32) == 16191 {
-                (*state).mode = 16192;
-            }
-            // skip check
-            LOAD!(put, strm, left, next, have, hold, state, bits);
-            r#in = have;
-            out = left;
-            ret = 0;
-            '__join_7: {
-                '__join_185: {
-                    '__join_11: {
-                        '__join_12: {
-                            '__join_13: {
-                                '__join_10: {
-                                    '__loop_319: loop {
-                                        '__join_215: {
-                                            '__join_227: {
-                                                '__join_239: {
-                                                    '__join_253: {
-                                                        '__join_266: {
-                                                            '__join_273: {
-                                                                '__join_282: {
-                                                                    '__join_194: {
-                                                                        '__join_196: {
-                                                                            '__join_199: {
-                                                                                '__join_171: {
-                                                                                    #[cfg(
-                                                                                        feature = "no-gzip"
-                                                                                    )]
-                                                                                    {
-                                                                                        '__join_108: {
-                                                                                            let __t2: u32 = (*state).mode as u32;
-                                                                                            if __t2 == 16180 {
-if (*state).wrap == 0 {
-(*state).mode = 16192;
-continue '__loop_319;
-} else {
-'__loop_206: loop {
-if bits < 16 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v254: *mut u8 = next;
-next = __v254.add(1);
-hold = hold.wrapping_add((*__v254 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_206;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-if ((BITS!(8i32, hold) << 8i32) as c_ulong).wrapping_add(hold >> 8i32) % 31 != 0 {
-(*strm).msg = c"incorrect header check".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-if BITS!(4i32, hold) != 8 {
-(*strm).msg = c"unknown compression method".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-DROPBITS!(4i32, hold, bits);
-len = BITS!(4i32, hold).wrapping_add(8);
-if (*state).wbits == 0 {
-(*state).wbits = len;
-}
-if len > 15 || len > (*state).wbits {
-(*strm).msg = c"invalid window size".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-(*state).dmax = 1u32 << len;
-(*state).flags = 0;
-// indicate zlib header
-#[cfg(feature = "zlib-debug")]
-{
-Tracev!(slate_support::stderr(), c"inflate:   zlib header ok\n".as_ptr() as *mut c_char);
-}
-#[cfg(all(target_pointer_width = "64", unix))]
-let __v247: u64 = adler32((0 as c_ulong), std::ptr::null::<u8>(), 0u32);
-#[cfg(any(target_pointer_width = "32", windows))]
-let __v247: u32 = adler32((0 as c_ulong), std::ptr::null::<u8>(), 0u32);
-(*state).check = __v247;
-(*strm).adler = __v247;
-(*state).mode = (if hold & 512 != 0 { 16189i32 } else { 16191i32 }) as u32;
-INITBITS!(hold, bits);
-continue '__loop_319;
-}
-}
-}
-}
-} else {
-if __t2 == 16189 {
-'__loop_193: loop {
-if bits < 32 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v244: *mut u8 = next;
-next = __v244.add(1);
-hold = hold.wrapping_add((*__v244 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_193;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-#[cfg(all(target_pointer_width = "64", unix))]
-let __v237: u64 = ZSWAP32!(hold);
-#[cfg(any(target_pointer_width = "32", windows))]
-let __v237: u32 = ZSWAP32!(hold);
-(*state).check = __v237;
-(*strm).adler = __v237;
-INITBITS!(hold, bits);
-(*state).mode = 16190;
-// fallthrough
-break '__join_239;
-} else {
-if __t2 == 16190 {
-break '__join_239;
-} else {
-if __t2 == 16191 {
-break '__join_227;
-} else {
-if __t2 == 16192 {
-break '__join_215;
-} else {
-if __t2 == 16193 {
-BYTEBITS!(hold, bits); // go to byte boundary
-'__loop_169: loop {
-if bits < 32 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v3: *mut u8 = next;
-next = __v3.add(1);
-hold = hold.wrapping_add((*__v3 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_169;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-if hold & 65535 != hold >> 16i32 ^ 65535 {
-(*strm).msg = c"invalid stored block lengths".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-(*state).length = (hold as u32) & 65535;
-#[cfg(feature = "zlib-debug")]
-{
-Tracev__2!(slate_support::stderr(), c"inflate:       stored length %u\n".as_ptr() as *mut c_char, unsafe { (*state).length });
-}
-INITBITS!(hold, bits);
-(*state).mode = 16194;
-if flush == 6 {
-break '__join_7;
-} else {
-// fallthrough
-break '__join_266;
-}
-}
-} else {
-if __t2 == 16194 {
-break '__join_266;
-} else {
-if __t2 == 16195 {
-break '__join_253;
-} else {
-if __t2 == 16196 {
-'__loop_152: loop {
-if bits < 14 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v4: *mut u8 = next;
-next = __v4.add(1);
-hold = hold.wrapping_add((*__v4 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_152;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-(*state).nlen = BITS!(5i32, hold).wrapping_add(257);
-DROPBITS!(5i32, hold, bits);
-(*state).ndist = BITS!(5i32, hold).wrapping_add(1);
-DROPBITS!(5i32, hold, bits);
-(*state).ncode = BITS!(4i32, hold).wrapping_add(4);
-DROPBITS!(4i32, hold, bits);
-#[cfg(not(feature = "pkzip-bug"))]
-{
-if (*state).nlen > 286 || (*state).ndist > 30 {
-(*strm).msg = c"too many length or distance symbols".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-#[cfg(feature = "zlib-debug")]
-{
-Tracev!(slate_support::stderr(), c"inflate:       table sizes ok\n".as_ptr() as *mut c_char);
-}
-(*state).have = 0;
-(*state).mode = 16197;
-// fallthrough
-}
-}
-#[cfg(all(feature = "zlib-debug", feature = "pkzip-bug"))]
-{
-Tracev!(slate_support::stderr(), c"inflate:       table sizes ok\n".as_ptr() as *mut c_char);
-}
-#[cfg(feature = "pkzip-bug")]
-{
-(*state).have = 0;
-(*state).mode = 16197;
-}
-} else {
-if __t2 != 16197 {
-if __t2 == 16198 {
-break '__join_108;
-} else {
-if __t2 == 16199 {
-break '__join_171;
-} else {
-if __t2 == 16200 {
-break '__join_199;
-} else {
-if __t2 == 16201 {
-break '__join_196;
-} else {
-if __t2 == 16202 {
-break '__join_194;
-} else {
-if __t2 == 16203 {
-break '__join_282;
-} else {
-if __t2 == 16204 {
-break '__join_273;
-} else {
-if __t2 == 16205 {
-if left == 0 {
-break '__join_7;
-} else {
-let __v35: *mut u8 = put;
-put = __v35.add(1);
-*__v35 = (*state).length as u8;
-left = left.wrapping_sub(1);
-(*state).mode = 16200;
-continue '__loop_319;
-}
-} else {
-if __t2 == 16206 {
-if (*state).wrap != 0 {
-'__loop_19: loop {
-if bits < 32 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v29: *mut u8 = next;
-next = __v29.add(1);
-hold = hold.wrapping_add((*__v29 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_19;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-out = out.wrapping_sub(left);
-#[cfg(all(target_pointer_width = "64", unix))]
-let __v19: u64 = (*strm).total_out;
-#[cfg(any(target_pointer_width = "32", windows))]
-let __v19: u32 = (*strm).total_out;
-(*strm).total_out = __v19.wrapping_add(out as c_ulong);
-#[cfg(all(target_pointer_width = "64", unix))]
-let __v16: u64 = (*state).total;
-#[cfg(any(target_pointer_width = "32", windows))]
-let __v16: u32 = (*state).total;
-(*state).total = __v16.wrapping_add(out as c_ulong);
-if (*state).wrap & 4 != 0 && out != 0 {
-#[cfg(all(target_pointer_width = "64", unix))]
-let __v14: u64 = UPDATE_CHECK!(unsafe { (*state).check }, put.sub(out as usize), out);
-#[cfg(any(target_pointer_width = "32", windows))]
-let __v14: u32 = UPDATE_CHECK!(unsafe { (*state).check }, put.sub(out as usize), out);
-(*state).check = __v14;
-(*strm).adler = __v14;
-}
-out = left;
-if (*state).wrap & 4 != 0 && ZSWAP32!(hold) != (*state).check {
-(*strm).msg = c"incorrect data check".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-break '__join_13;
-}
-} else {
-break '__join_12;
-}
-} else {
-if __t2 == 16208 {
-break '__join_11;
-} else {
-if __t2 == 16209 {
-break '__join_10;
-} else {
-if __t2 == 16210 {
-return -4;
-} else {
-if __t2 == 16211 {
-break '__loop_319;
-} else {
-break '__loop_319;
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-                                                                                            while (*state).have < (*state).ncode {
-'__loop_5: loop {
-if bits < 3 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v195: *mut u8 = next;
-next = __v195.add(1);
-hold = hold.wrapping_add((*__v195 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_5;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-let __v187: u32 = (*state).have;
-(*state).have = __v187.wrapping_add(1);
-*((*state).lens.as_mut_ptr() as *mut u16).offset((order.0[__v187 as usize] as i32) as isize) = BITS!(3i32, hold) as u16;
-DROPBITS!(3i32, hold, bits);
-}
-                                                                                            while (*state).have < 19 {
-let __v184: u32 = (*state).have;
-(*state).have = __v184.wrapping_add(1);
-*((*state).lens.as_mut_ptr() as *mut u16).offset((order.0[__v184 as usize] as i32) as isize) = 0;
-}
-                                                                                            (*state).next = (*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28;
-                                                                                            let __v182: *const __SlateRecord_inftrees_h_28 = (*state).next as *const __SlateRecord_inftrees_h_28;
-                                                                                            (*state).distcode = __v182;
-                                                                                            (*state).lencode = __v182;
-                                                                                            (*state).lenbits = 7;
-                                                                                            ret = inflate_table(0u32, (*state).lens.as_mut_ptr() as *mut u16, 19u32, std::ptr::addr_of_mut!((*state).next), std::ptr::addr_of_mut!((*state).lenbits), (*state).work.as_mut_ptr() as *mut u16);
-                                                                                            if ret
-                                                                                                != 0
-                                                                                            {
-                                                                                                (*strm).msg = c"invalid code lengths set".as_ptr() as *mut c_char;
-                                                                                                (*state).mode = 16209;
-                                                                                                continue '__loop_319;
-                                                                                            } else {
-                                                                                                #[cfg(feature = "zlib-debug")]
-                                                                                                {
-                                                                                                    Tracev!(slate_support::stderr(), c"inflate:       code lengths ok\n".as_ptr() as *mut c_char);
-                                                                                                }
-                                                                                                (*state).have = 0;
-                                                                                                (*state).mode = 16198;
-                                                                                                // fallthrough
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                    '__join_172: {
-                                                                                        '__join_58: {
-                                                                                            #[cfg(not(feature = "no-gzip"))]
-                                                                                            {
-                                                                                                '__join_67: {
-                                                                                                    '__join_79: {
-                                                                                                        '__join_86: {
-                                                                                                            '__join_106: {
-                                                                                                                '__join_107: {
-                                                                                                                    '__join_117: {
-                                                                                                                        '__join_151: {
-                                                                                                                            let __t1: u32 = (*state).mode as u32;
-                                                                                                                            if __t1 == 16180 {
-if (*state).wrap == 0 {
-(*state).mode = 16192;
-continue '__loop_319;
-} else {
-'__loop_314: loop {
-if bits < 16 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v336: *mut u8 = next;
-next = __v336.add(1);
-hold = hold.wrapping_add((*__v336 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_314;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-if (*state).wrap & 2 != 0 && hold == 35615 {
-// gzip header
-if (*state).wbits == 0 {
-(*state).wbits = 15;
-}
-(*state).check = crc32((0 as c_ulong), std::ptr::null::<u8>(), 0u32);
-CRC2!((*state).check, hold, hbuf);
-INITBITS!(hold, bits);
-(*state).mode = 16181;
-continue '__loop_319;
-} else {
-if !unsafe { (*state).head }.is_null() {
-(*(*state).head).done = -1;
-}
-if (*state).wrap & 1 == 0 || ((BITS!(8i32, hold) << 8i32) as c_ulong).wrapping_add(hold >> 8i32) % 31 != 0 {
-(*strm).msg = c"incorrect header check".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-// check if zlib header allowed
-if BITS!(4i32, hold) != 8 {
-(*strm).msg = c"unknown compression method".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-DROPBITS!(4i32, hold, bits);
-len = BITS!(4i32, hold).wrapping_add(8);
-if (*state).wbits == 0 {
-(*state).wbits = len;
-}
-if len > 15 || len > (*state).wbits {
-(*strm).msg = c"invalid window size".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-(*state).dmax = 1u32 << len;
-(*state).flags = 0;
-// indicate zlib header
-#[cfg(feature = "zlib-debug")]
-{
-Tracev!(slate_support::stderr(), c"inflate:   zlib header ok\n".as_ptr() as *mut c_char);
-}
-#[cfg(all(target_pointer_width = "64", unix))]
-let __v329: u64 = adler32((0 as c_ulong), std::ptr::null::<u8>(), 0u32);
-#[cfg(any(target_pointer_width = "32", windows))]
-let __v329: u32 = adler32((0 as c_ulong), std::ptr::null::<u8>(), 0u32);
-(*state).check = __v329;
-(*strm).adler = __v329;
-(*state).mode = (if hold & 512 != 0 { 16189i32 } else { 16191i32 }) as u32;
-INITBITS!(hold, bits);
-continue '__loop_319;
-}
-}
-}
-}
-}
-} else {
-if __t1 == 16181 {
-'__loop_295: loop {
-if bits < 16 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v326: *mut u8 = next;
-next = __v326.add(1);
-hold = hold.wrapping_add((*__v326 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_295;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-(*state).flags = hold as i32;
-if (*state).flags & 255 != 8 {
-(*strm).msg = c"unknown compression method".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-if (*state).flags & 57344 != 0 {
-(*strm).msg = c"unknown header flags set".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-if !unsafe { (*state).head }.is_null() {
-(*(*state).head).text = (hold >> 8i32 & 1) as i32;
-}
-if (*state).flags & 512 != 0 && (*state).wrap & 4 != 0 {
-CRC2!((*state).check, hold, hbuf);
-}
-INITBITS!(hold, bits);
-(*state).mode = 16182;
-// fallthrough
-break '__join_282;
-}
-}
-} else {
-if __t1 == 16182 {
-break '__join_282;
-} else {
-if __t1 == 16183 {
-break '__join_273;
-} else {
-if __t1 == 16184 {
-break '__join_266;
-} else {
-if __t1 == 16185 {
-break '__join_253;
-} else {
-if __t1 == 16186 {
-break '__join_239;
-} else {
-if __t1 == 16187 {
-break '__join_227;
-} else {
-if __t1 == 16188 {
-break '__join_215;
-} else {
-if __t1 == 16189 {
-'__loop_202: loop {
-if bits < 32 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v253: *mut u8 = next;
-next = __v253.add(1);
-hold = hold.wrapping_add((*__v253 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_202;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-#[cfg(all(target_pointer_width = "64", unix))]
-let __v246: u64 = ZSWAP32!(hold);
-#[cfg(any(target_pointer_width = "32", windows))]
-let __v246: u32 = ZSWAP32!(hold);
-(*state).check = __v246;
-(*strm).adler = __v246;
-INITBITS!(hold, bits);
-(*state).mode = 16190;
-// fallthrough
-break '__join_199;
-} else {
-if __t1 == 16190 {
-break '__join_199;
-} else {
-if __t1 == 16191 {
-break '__join_196;
-} else {
-if __t1 == 16192 {
-break '__join_194;
-} else {
-if __t1 == 16193 {
-BYTEBITS!(hold, bits); // go to byte boundary
-'__loop_178: loop {
-if bits < 32 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v233: *mut u8 = next;
-next = __v233.add(1);
-hold = hold.wrapping_add((*__v233 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_178;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-if hold & 65535 != hold >> 16i32 ^ 65535 {
-(*strm).msg = c"invalid stored block lengths".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-(*state).length = (hold as u32) & 65535;
-#[cfg(feature = "zlib-debug")]
-{
-Tracev__2!(slate_support::stderr(), c"inflate:       stored length %u\n".as_ptr() as *mut c_char, unsafe { (*state).length });
-}
-INITBITS!(hold, bits);
-(*state).mode = 16194;
-if flush == 6 {
-break '__join_7;
-} else {
-// fallthrough
-break '__join_172;
-}
-}
-} else {
-if __t1 == 16194 {
-break '__join_172;
-} else {
-if __t1 == 16195 {
-break '__join_171;
-} else {
-if __t1 == 16196 {
-'__loop_161: loop {
-if bits < 14 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v213: *mut u8 = next;
-next = __v213.add(1);
-hold = hold.wrapping_add((*__v213 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_161;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-(*state).nlen = BITS!(5i32, hold).wrapping_add(257);
-DROPBITS!(5i32, hold, bits);
-(*state).ndist = BITS!(5i32, hold).wrapping_add(1);
-DROPBITS!(5i32, hold, bits);
-(*state).ncode = BITS!(4i32, hold).wrapping_add(4);
-DROPBITS!(4i32, hold, bits);
-#[cfg(not(feature = "pkzip-bug"))]
-{
-if (*state).nlen > 286 || (*state).ndist > 30 {
-(*strm).msg = c"too many length or distance symbols".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-#[cfg(feature = "zlib-debug")]
-{
-Tracev!(slate_support::stderr(), c"inflate:       table sizes ok\n".as_ptr() as *mut c_char);
-}
-(*state).have = 0;
-(*state).mode = 16197;
-// fallthrough
-break '__join_151;
-}
-}
-#[cfg(all(feature = "zlib-debug", feature = "pkzip-bug"))]
-{
-Tracev!(slate_support::stderr(), c"inflate:       table sizes ok\n".as_ptr() as *mut c_char);
-}
-#[cfg(feature = "pkzip-bug")]
-{
-(*state).have = 0;
-(*state).mode = 16197;
-break '__join_151;
-}
-} else {
-if __t1 == 16197 {
-break '__join_151;
-} else {
-if __t1 == 16198 {
-break '__join_117;
-} else {
-if __t1 == 16199 {
-break '__join_107;
-} else {
-if __t1 == 16200 {
-break '__join_106;
-} else {
-if __t1 == 16201 {
-break '__join_86;
-} else {
-if __t1 == 16202 {
-break '__join_79;
-} else {
-if __t1 == 16203 {
-break '__join_67;
-} else {
-if __t1 == 16204 {
-break '__join_58;
-} else {
-if __t1 == 16205 {
-if left == 0 {
-break '__join_7;
-} else {
-let __v44: *mut u8 = put;
-put = __v44.add(1);
-*__v44 = (*state).length as u8;
-left = left.wrapping_sub(1);
-(*state).mode = 16200;
-continue '__loop_319;
-}
-} else {
-if __t1 == 16206 {
-if (*state).wrap != 0 {
-'__loop_28: loop {
-if bits < 32 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v38: *mut u8 = next;
-next = __v38.add(1);
-hold = hold.wrapping_add((*__v38 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_28;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-out = out.wrapping_sub(left);
-#[cfg(all(target_pointer_width = "64", unix))]
-let __v28: u64 = (*strm).total_out;
-#[cfg(any(target_pointer_width = "32", windows))]
-let __v28: u32 = (*strm).total_out;
-(*strm).total_out = __v28.wrapping_add(out as c_ulong);
-#[cfg(all(target_pointer_width = "64", unix))]
-let __v25: u64 = (*state).total;
-#[cfg(any(target_pointer_width = "32", windows))]
-let __v25: u32 = (*state).total;
-(*state).total = __v25.wrapping_add(out as c_ulong);
-if (*state).wrap & 4 != 0 && out != 0 {
-#[cfg(all(target_pointer_width = "64", unix))]
-let __v23: u64 = UPDATE_CHECK__2!(unsafe { (*state).check }, put.sub(out as usize), out, state);
-#[cfg(any(target_pointer_width = "32", windows))]
-let __v23: u32 = UPDATE_CHECK__2!(unsafe { (*state).check }, put.sub(out as usize), out, state);
-(*state).check = __v23;
-(*strm).adler = __v23;
-}
-out = left;
-if (*state).wrap & 4 != 0 && (if (*state).flags != 0 { hold } else { ZSWAP32!(hold) }) != (*state).check {
-(*strm).msg = c"incorrect data check".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-INITBITS!(hold, bits);
-#[cfg(feature = "zlib-debug")]
-{
-Tracev!(slate_support::stderr(), c"inflate:   check matches trailer\n".as_ptr() as *mut c_char);
-}
-}
-}
-(*state).mode = 16207;
-// fallthrough
-} else {
-if __t1 != 16207 {
-if __t1 == 16208 {
-break '__join_11;
-} else {
-if __t1 == 16209 {
-break '__join_10;
-} else {
-if __t1 == 16210 {
-return -4;
-} else {
-if __t1 == 16211 {
-break '__loop_319;
-} else {
-break '__loop_319;
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-                                                                                                                            if (*state).wrap != 0 && (*state).flags != 0 {
-'__loop_17: loop {
-if bits < 32 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v20: *mut u8 = next;
-next = __v20.add(1);
-hold = hold.wrapping_add((*__v20 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_17;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-if (*state).wrap & 4 != 0 && hold != (*state).total & 4294967295 {
-(*strm).msg = c"incorrect length check".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-break '__join_13;
-}
-} else {
-break '__join_12;
-}
-                                                                                                                        }
-                                                                                                                        while (*state).have < (*state).ncode {
-'__loop_154: loop {
-if bits < 3 {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v204: *mut u8 = next;
-next = __v204.add(1);
-hold = hold.wrapping_add((*__v204 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_154;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-let __v196: u32 = (*state).have;
-(*state).have = __v196.wrapping_add(1);
-*((*state).lens.as_mut_ptr() as *mut u16).offset((order.0[__v196 as usize] as i32) as isize) = BITS!(3i32, hold) as u16;
-DROPBITS!(3i32, hold, bits);
-}
-                                                                                                                        while (*state).have < 19 {
-let __v193: u32 = (*state).have;
-(*state).have = __v193.wrapping_add(1);
-*((*state).lens.as_mut_ptr() as *mut u16).offset((order.0[__v193 as usize] as i32) as isize) = 0;
-}
-                                                                                                                        (*state).next = (*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28;
-                                                                                                                        let __v191: *const __SlateRecord_inftrees_h_28 = (*state).next as *const __SlateRecord_inftrees_h_28;
-                                                                                                                        (*state).distcode = __v191;
-                                                                                                                        (*state).lencode = __v191;
-                                                                                                                        (*state).lenbits = 7;
-                                                                                                                        ret = inflate_table(0u32, (*state).lens.as_mut_ptr() as *mut u16, 19u32, std::ptr::addr_of_mut!((*state).next), std::ptr::addr_of_mut!((*state).lenbits), (*state).work.as_mut_ptr() as *mut u16);
-                                                                                                                        if ret != 0 {
-(*strm).msg = c"invalid code lengths set".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-#[cfg(feature = "zlib-debug")]
-{
-Tracev!(slate_support::stderr(), c"inflate:       code lengths ok\n".as_ptr() as *mut c_char);
-}
-(*state).have = 0;
-(*state).mode = 16198;
-// fallthrough
-}
-                                                                                                                    }
-                                                                                                                    '__join_116: {
-                                                                                                                        '__join_124: {
-                                                                                                                            '__loop_117: loop {
-                                                                                                                                if (*state).have < unsafe { (*state).nlen }.wrapping_add((*state).ndist) {
-'__loop_145: loop {
-*__slate_slot_343 = *unsafe { (*state).lencode }.offset(BITS!(unsafe { (*state).lenbits }, hold) as isize);
-if ((*__slate_slot_343).bits as u32) <= bits {
-break;
-} else {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v188: *mut u8 = next;
-next = __v188.add(1);
-hold = hold.wrapping_add((*__v188 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_145;
-}
-}
-}
-}
-}
-if ((*__slate_slot_343).val as i32) < 16 {
-DROPBITS__2!((*__slate_slot_343).bits, hold, bits);
-let __v148: u32 = (*state).have;
-(*state).have = __v148.wrapping_add(1);
-*((*state).lens.as_mut_ptr() as *mut u16).add(__v148 as usize) = (*__slate_slot_343).val;
-} else {
-if ((*__slate_slot_343).val as i32) == 16 {
-'__loop_127: loop {
-if bits < ((((*__slate_slot_343).bits as i32) + 2) as u32) {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v161: *mut u8 = next;
-next = __v161.add(1);
-hold = hold.wrapping_add((*__v161 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_127;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-DROPBITS__2!((*__slate_slot_343).bits, hold, bits);
-if (*state).have == 0 {
-break '__join_124;
-} else {
-len = *((*state).lens.as_mut_ptr() as *mut u16).offset(unsafe { (*state).have }.wrapping_sub(1) as isize) as u32;
-copy = 3u32.wrapping_add(BITS!(2i32, hold));
-DROPBITS!(2i32, hold, bits);
-}
-} else {
-if ((*__slate_slot_343).val as i32) == 17 {
-'__loop_132: loop {
-if bits < ((((*__slate_slot_343).bits as i32) + 3) as u32) {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v170: *mut u8 = next;
-next = __v170.add(1);
-hold = hold.wrapping_add((*__v170 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_132;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-DROPBITS__2!((*__slate_slot_343).bits, hold, bits);
-len = 0;
-copy = 3u32.wrapping_add(BITS!(3i32, hold));
-DROPBITS!(3i32, hold, bits);
-} else {
-'__loop_137: loop {
-if bits < ((((*__slate_slot_343).bits as i32) + 7) as u32) {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v179: *mut u8 = next;
-next = __v179.add(1);
-hold = hold.wrapping_add((*__v179 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_137;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-DROPBITS__2!((*__slate_slot_343).bits, hold, bits);
-len = 0;
-copy = 11u32.wrapping_add(BITS!(7i32, hold));
-DROPBITS!(7i32, hold, bits);
-}
-}
-if unsafe { (*state).have }.wrapping_add(copy) > unsafe { (*state).nlen }.wrapping_add((*state).ndist) {
-break;
-} else {
-loop {
-let __v151: u32 = copy;
-copy = __v151.wrapping_sub(1);
-if __v151 != 0 {
-let __v153: u32 = (*state).have;
-(*state).have = __v153.wrapping_add(1);
-*((*state).lens.as_mut_ptr() as *mut u16).add(__v153 as usize) = len as u16;
-} else {
-continue '__loop_117;
-}
-}
-}
-}
-} else {
-break '__join_116;
-}
-                                                                                                                            }
-                                                                                                                            (*strm).msg = c"invalid bit length repeat".as_ptr() as *mut c_char;
-                                                                                                                            (*state).mode = 16209;
-                                                                                                                            break '__join_116;
-                                                                                                                        }
-                                                                                                                        (*strm).msg = c"invalid bit length repeat".as_ptr() as *mut c_char;
-                                                                                                                        (*state).mode = 16209;
-                                                                                                                    }
-                                                                                                                    // handle error breaks in while
-                                                                                                                    if ((*state).mode as u32) == 16209 {
-continue '__loop_319;
-} else {
-// check for end-of-block code (better have one)
-if (*((*state).lens.as_mut_ptr() as *mut u16).add(256) as i32) == 0 {
-(*strm).msg = c"invalid code -- missing end-of-block".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-// build code tables -- note: do not change the lenbits or distbits
-// values here (9 and 6) without reading the comments in inftrees.h
-// concerning the ENOUGH constants, which depend on those values
-(*state).next = (*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28;
-(*state).lencode = (*state).next as *const __SlateRecord_inftrees_h_28;
-(*state).lenbits = 9;
-ret = inflate_table(1u32, (*state).lens.as_mut_ptr() as *mut u16, (*state).nlen, std::ptr::addr_of_mut!((*state).next), std::ptr::addr_of_mut!((*state).lenbits), (*state).work.as_mut_ptr() as *mut u16);
-if ret != 0 {
-(*strm).msg = c"invalid literal/lengths set".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-(*state).distcode = (*state).next as *const __SlateRecord_inftrees_h_28;
-(*state).distbits = 6;
-ret = inflate_table(2u32, ((*state).lens.as_mut_ptr() as *mut u16).offset((*state).nlen as isize), (*state).ndist, std::ptr::addr_of_mut!((*state).next), std::ptr::addr_of_mut!((*state).distbits), (*state).work.as_mut_ptr() as *mut u16);
-if ret != 0 {
-(*strm).msg = c"invalid distances set".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-#[cfg(feature = "zlib-debug")]
-{
-Tracev!(slate_support::stderr(), c"inflate:       codes ok\n".as_ptr() as *mut c_char);
-}
-(*state).mode = 16199;
-if flush == 6 {
-break '__join_7;
-}
-// fallthrough
-}
-}
-}
-}
-                                                                                                                }
-                                                                                                                (*state).mode = 16200;
-                                                                                                                // fallthrough
-                                                                                                            }
-                                                                                                            if have >= 6 && left >= 258 {
-RESTORE!(strm, put, left, next, have, state, hold, bits);
-inflate_fast(strm, out);
-LOAD!(put, strm, left, next, have, hold, state, bits);
-if ((*state).mode as u32) == 16191 {
-(*state).back = -1;
-continue '__loop_319;
-} else {
-continue '__loop_319;
-}
-} else {
-(*state).back = 0;
-'__loop_102: loop {
-*__slate_slot_343 = *unsafe { (*state).lencode }.offset(BITS!(unsafe { (*state).lenbits }, hold) as isize);
-if ((*__slate_slot_343).bits as u32) <= bits {
-break;
-} else {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v144: *mut u8 = next;
-next = __v144.add(1);
-hold = hold.wrapping_add((*__v144 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_102;
-}
-}
-}
-}
-}
-if (*__slate_slot_343).op != 0 && ((*__slate_slot_343).op as i32) & 240 == 0 {
-*__slate_slot_342 = *__slate_slot_343;
-'__loop_97: loop {
-*__slate_slot_343 = *unsafe { (*state).lencode }.offset((((*__slate_slot_342).val as i32) as u32).wrapping_add(BITS!(((*__slate_slot_342).bits as i32) + ((*__slate_slot_342).op as i32), hold) >> ((*__slate_slot_342).bits as i32)) as isize);
-if ((((*__slate_slot_342).bits as i32) + ((*__slate_slot_343).bits as i32)) as u32) <= bits {
-break;
-} else {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v135: *mut u8 = next;
-next = __v135.add(1);
-hold = hold.wrapping_add((*__v135 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_97;
-}
-}
-}
-}
-}
-DROPBITS__2!((*__slate_slot_342).bits, hold, bits);
-(*state).back = (*state).back + ((*__slate_slot_342).bits as i32);
-}
-DROPBITS__2!((*__slate_slot_343).bits, hold, bits);
-(*state).back = (*state).back + ((*__slate_slot_343).bits as i32);
-(*state).length = (*__slate_slot_343).val as u32;
-if ((*__slate_slot_343).op as i32) == 0 {
-#[cfg(feature = "zlib-debug")]
-{
-Tracevv__2!(slate_support::stderr(), if ((*__slate_slot_343).val as i32) >= 32 && ((*__slate_slot_343).val as i32) < 127 { c"inflate:         literal '%c'\n".as_ptr() as *mut c_char } else { c"inflate:         literal 0x%02x\n".as_ptr() as *mut c_char }, (*__slate_slot_343).val);
-}
-(*state).mode = 16205;
-continue '__loop_319;
-} else {
-if ((*__slate_slot_343).op as i32) & 32 != 0 {
-#[cfg(feature = "zlib-debug")]
-{
-Tracevv__3!(slate_support::stderr(), c"inflate:         end of block\n".as_ptr() as *mut c_char);
-}
-(*state).back = -1;
-(*state).mode = 16191;
-continue '__loop_319;
-} else {
-if ((*__slate_slot_343).op as i32) & 64 != 0 {
-(*strm).msg = c"invalid literal/length code".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-(*state).extra = ((*__slate_slot_343).op as u32) & 15;
-(*state).mode = 16201;
-// fallthrough
-}
-}
-}
-}
-                                                                                                        }
-                                                                                                        if (*state).extra != 0 {
-'__loop_83: loop {
-if bits < ((*state).extra as u32) {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v120: *mut u8 = next;
-next = __v120.add(1);
-hold = hold.wrapping_add((*__v120 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_83;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-let __v112: u32 = (*state).length;
-let __v111: u32 = __v112.wrapping_add(BITS!(unsafe { (*state).extra }, hold));
-(*state).length = __v111;
-DROPBITS!(unsafe { (*state).extra }, hold, bits);
-(*state).back = ((*state).back as u32).wrapping_add((*state).extra) as i32;
-}
-                                                                                                        #[cfg(feature = "zlib-debug")]
-{
-Tracevv!(slate_support::stderr(), c"inflate:         length %u\n".as_ptr() as *mut c_char, unsafe { (*state).length });
-}
-                                                                                                        (*state).was = (*state).length;
-                                                                                                        (*state).mode = 16202;
-                                                                                                        // fallthrough
-                                                                                                    }
-                                                                                                    '__loop_79: loop {
-                                                                                                        *__slate_slot_343 = *unsafe { (*state).distcode }.offset(BITS!(unsafe { (*state).distbits }, hold) as isize);
-                                                                                                        if ((*__slate_slot_343).bits as u32) <= bits {
-break;
-} else {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v105: *mut u8 = next;
-next = __v105.add(1);
-hold = hold.wrapping_add((*__v105 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_79;
-}
-}
-}
-}
-                                                                                                    }
-                                                                                                    if ((*__slate_slot_343).op as i32) & 240 == 0 {
-*__slate_slot_342 = *__slate_slot_343;
-'__loop_74: loop {
-*__slate_slot_343 = *unsafe { (*state).distcode }.offset((((*__slate_slot_342).val as i32) as u32).wrapping_add(BITS!(((*__slate_slot_342).bits as i32) + ((*__slate_slot_342).op as i32), hold) >> ((*__slate_slot_342).bits as i32)) as isize);
-if ((((*__slate_slot_342).bits as i32) + ((*__slate_slot_343).bits as i32)) as u32) <= bits {
-break;
-} else {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v96: *mut u8 = next;
-next = __v96.add(1);
-hold = hold.wrapping_add((*__v96 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_74;
-}
-}
-}
-}
-}
-DROPBITS__2!((*__slate_slot_342).bits, hold, bits);
-(*state).back = (*state).back + ((*__slate_slot_342).bits as i32);
-}
-                                                                                                    DROPBITS__2!((*__slate_slot_343).bits, hold, bits);
-                                                                                                    (*state).back = (*state).back + ((*__slate_slot_343).bits as i32);
-                                                                                                    if ((*__slate_slot_343).op as i32) & 64 != 0 {
-(*strm).msg = c"invalid distance code".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-(*state).offset = (*__slate_slot_343).val as u32;
-(*state).extra = ((*__slate_slot_343).op as u32) & 15;
-(*state).mode = 16203;
-// fallthrough
-}
-                                                                                                }
-                                                                                                if (*state).extra != 0 {
-'__loop_64: loop {
-if bits < ((*state).extra as u32) {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v81: *mut u8 = next;
-next = __v81.add(1);
-hold = hold.wrapping_add((*__v81 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_64;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-let __v73: u32 = (*state).offset;
-let __v72: u32 = __v73.wrapping_add(BITS!(unsafe { (*state).extra }, hold));
-(*state).offset = __v72;
-DROPBITS!(unsafe { (*state).extra }, hold, bits);
-(*state).back = ((*state).back as u32).wrapping_add((*state).extra) as i32;
-}
-                                                                                            }
-                                                                                            #[cfg(all(not(feature = "no-gzip"), feature = "inflate-strict"))]
-                                                                                            {
-                                                                                                if (*state).offset > (*state).dmax {
-(*strm).msg = c"invalid distance too far back".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-#[cfg(feature = "zlib-debug")]
-{
-Tracevv!(slate_support::stderr(), c"inflate:         distance %u\n".as_ptr() as *mut c_char, unsafe { (*state).offset });
-}
-(*state).mode = 16204;
-// fallthrough
-}
-                                                                                            }
-                                                                                            #[cfg(all(not(feature = "no-gzip"), feature = "zlib-debug", not(feature = "inflate-strict")))]
-                                                                                            {
-                                                                                                Tracevv!(slate_support::stderr(), c"inflate:         distance %u\n".as_ptr() as *mut c_char, unsafe { (*state).offset });
-                                                                                            }
-                                                                                            #[cfg(all(not(feature = "no-gzip"), not(feature = "inflate-strict")))]
-                                                                                            {
-                                                                                                (*state).mode = 16204;
-                                                                                            }
-                                                                                            #[cfg(feature = "no-gzip")]
-                                                                                            {
-                                                                                                '__loop_108: loop {
-                                                                                                    if (*state).have < unsafe { (*state).nlen }.wrapping_add((*state).ndist) {
-'__loop_136: loop {
-*__slate_slot_343 = *unsafe { (*state).lencode }.offset(BITS!(unsafe { (*state).lenbits }, hold) as isize);
-if ((*__slate_slot_343).bits as u32) <= bits {
-break;
-} else {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v6: *mut u8 = next;
-next = __v6.add(1);
-hold = hold.wrapping_add((*__v6 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_136;
-}
-}
-}
-}
-}
-if ((*__slate_slot_343).val as i32) < 16 {
-DROPBITS__2!((*__slate_slot_343).bits, hold, bits);
-let __v139: u32 = (*state).have;
-(*state).have = __v139.wrapping_add(1);
-*((*state).lens.as_mut_ptr() as *mut u16).add(__v139 as usize) = (*__slate_slot_343).val;
-} else {
-if ((*__slate_slot_343).val as i32) == 16 {
-'__loop_118: loop {
-if bits < ((((*__slate_slot_343).bits as i32) + 2) as u32) {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v152: *mut u8 = next;
-next = __v152.add(1);
-hold = hold.wrapping_add((*__v152 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_118;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-DROPBITS__2!((*__slate_slot_343).bits, hold, bits);
-if (*state).have == 0 {
-break '__join_58;
-} else {
-len = *((*state).lens.as_mut_ptr() as *mut u16).offset(unsafe { (*state).have }.wrapping_sub(1) as isize) as u32;
-copy = 3u32.wrapping_add(BITS!(2i32, hold));
-DROPBITS!(2i32, hold, bits);
-}
-} else {
-if ((*__slate_slot_343).val as i32) == 17 {
-'__loop_123: loop {
-if bits < ((((*__slate_slot_343).bits as i32) + 3) as u32) {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v7: *mut u8 = next;
-next = __v7.add(1);
-hold = hold.wrapping_add((*__v7 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_123;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-DROPBITS__2!((*__slate_slot_343).bits, hold, bits);
-len = 0;
-copy = 3u32.wrapping_add(BITS!(3i32, hold));
-DROPBITS!(3i32, hold, bits);
-} else {
-'__loop_128: loop {
-if bits < ((((*__slate_slot_343).bits as i32) + 7) as u32) {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v9: *mut u8 = next;
-next = __v9.add(1);
-hold = hold.wrapping_add((*__v9 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_128;
-}
-}
-}
-} else {
-if true {
-break;
-}
-}
-}
-DROPBITS__2!((*__slate_slot_343).bits, hold, bits);
-len = 0;
-copy = 11u32.wrapping_add(BITS!(7i32, hold));
-DROPBITS!(7i32, hold, bits);
-}
-}
-if unsafe { (*state).have }.wrapping_add(copy) > unsafe { (*state).nlen }.wrapping_add((*state).ndist) {
-break;
-} else {
-loop {
-let __v142: u32 = copy;
-copy = __v142.wrapping_sub(1);
-if __v142 != 0 {
-let __v10: u32 = (*state).have;
-(*state).have = __v10.wrapping_add(1);
-*((*state).lens.as_mut_ptr() as *mut u16).add(__v10 as usize) = len as u16;
-} else {
-continue '__loop_108;
-}
-}
-}
-}
-} else {
-break '__join_172;
-}
-                                                                                                }
-                                                                                                (*strm).msg = c"invalid bit length repeat".as_ptr() as *mut c_char;
-                                                                                                (*state).mode = 16209;
-                                                                                                break '__join_172;
-                                                                                            }
-                                                                                        }
-                                                                                        #[cfg(not(feature = "no-gzip"))]
-                                                                                        {
-                                                                                            if left
-                                                                                                == 0
-                                                                                            {
-                                                                                                break '__join_7;
-                                                                                            } else {
-                                                                                                copy = out.wrapping_sub(left);
-                                                                                                if (*state).offset > copy {
-// copy from window
-copy = unsafe { (*state).offset }.wrapping_sub(copy);
-if copy > (*state).whave {
-if (*state).sane != 0 {
-(*strm).msg = c"invalid distance too far back".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-#[cfg(all(feature = "zlib-debug", feature = "inflate-allow-invalid"))]
-{
-Trace!(slate_support::stderr(), c"inflate.c too far\n".as_ptr() as *mut c_char);
-}
-#[cfg(feature = "inflate-allow-invalid")]
-{
-copy = copy.wrapping_sub((*state).whave);
-if copy > (*state).length {
-copy = (*state).length;
-}
-if copy > left {
-copy = left;
-}
-left = left.wrapping_sub(copy);
-}
-#[cfg(feature = "inflate-allow-invalid")]
-let __v63: u32 = (*state).length;
-#[cfg(feature = "inflate-allow-invalid")]
-{
-(*state).length = __v63.wrapping_sub(copy);
-loop {
-let __v61: *mut u8 = put;
-put = __v61.add(1);
-*__v61 = 0;
-let __v58: u32 = copy.wrapping_sub(1);
-copy = __v58;
-if __v58 == 0 {
-break;
-}
-}
-if (*state).length == 0 {
-(*state).mode = 16200;
-continue '__loop_319;
-} else {
-continue '__loop_319;
-}
-}
-}
-} else {
-#[cfg(feature = "inflate-allow-invalid")]
-{
-if copy > (*state).wnext {
-copy = copy.wrapping_sub((*state).wnext);
-from = unsafe { (*state).window }.offset(unsafe { (*state).wsize }.wrapping_sub(copy) as isize);
-} else {
-from = unsafe { (*state).window }.offset(unsafe { (*state).wnext }.wrapping_sub(copy) as isize);
-}
-if copy > (*state).length {
-copy = (*state).length;
-}
-}
-}
-#[cfg(not(feature = "inflate-allow-invalid"))]
-{
-if copy > (*state).wnext {
-copy = copy.wrapping_sub((*state).wnext);
-from = unsafe { (*state).window }.offset(unsafe { (*state).wsize }.wrapping_sub(copy) as isize);
-} else {
-from = unsafe { (*state).window }.offset(unsafe { (*state).wnext }.wrapping_sub(copy) as isize);
-}
-if copy > (*state).length {
-copy = (*state).length;
-}
-}
-} else {
-// copy from output
-from = put.offset(-((*state).offset as isize));
-copy = (*state).length;
-}
-                                                                                                if copy > left {
-copy = left;
-}
-                                                                                                left = left.wrapping_sub(copy);
-                                                                                                let __v52: u32 = (*state).length;
-                                                                                                (*state).length = __v52.wrapping_sub(copy);
-                                                                                                loop {
-                                                                                                    let __v50: *mut u8 = from;
-                                                                                                    from = __v50.add(1);
-                                                                                                    let __v48: *mut u8 = put;
-                                                                                                    put = __v48.add(1);
-                                                                                                    *__v48 = *__v50;
-                                                                                                    let __v45: u32 = copy.wrapping_sub(1);
-                                                                                                    copy = __v45;
-                                                                                                    if __v45 == 0 {
-break;
-}
-                                                                                                }
-                                                                                                if (*state).length == 0 {
-(*state).mode = 16200;
-continue '__loop_319;
-} else {
-continue '__loop_319;
-}
-                                                                                            }
-                                                                                        }
-                                                                                        #[cfg(feature = "no-gzip")]
-                                                                                        {
-                                                                                            (*strm).msg = c"invalid bit length repeat".as_ptr() as *mut c_char;
-                                                                                            (*state).mode = 16209;
-                                                                                        }
-                                                                                    }
-                                                                                    #[cfg(not(
-                                                                                        feature = "no-gzip"
-                                                                                    ))]
-                                                                                    {
-                                                                                        (*state)
-                                                                                            .mode =
-                                                                                            16195;
-                                                                                    }
-                                                                                    #[cfg(
-                                                                                        feature = "no-gzip"
-                                                                                    )]
-                                                                                    {
-                                                                                        if ((*state)
-                                                                                            .mode
-                                                                                            as u32)
-                                                                                            == 16209
-                                                                                        {
-                                                                                            continue '__loop_319;
-                                                                                        } else {
-                                                                                            // check for end-of-block code (better have one)
-                                                                                            if (*((*state).lens.as_mut_ptr() as *mut u16).add(256) as i32) == 0 {
-(*strm).msg = c"invalid code -- missing end-of-block".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-// build code tables -- note: do not change the lenbits or distbits
-// values here (9 and 6) without reading the comments in inftrees.h
-// concerning the ENOUGH constants, which depend on those values
-(*state).next = (*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28;
-(*state).lencode = (*state).next as *const __SlateRecord_inftrees_h_28;
-(*state).lenbits = 9;
-ret = inflate_table(1u32, (*state).lens.as_mut_ptr() as *mut u16, (*state).nlen, std::ptr::addr_of_mut!((*state).next), std::ptr::addr_of_mut!((*state).lenbits), (*state).work.as_mut_ptr() as *mut u16);
-if ret != 0 {
-(*strm).msg = c"invalid literal/lengths set".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-(*state).distcode = (*state).next as *const __SlateRecord_inftrees_h_28;
-(*state).distbits = 6;
-ret = inflate_table(2u32, ((*state).lens.as_mut_ptr() as *mut u16).offset((*state).nlen as isize), (*state).ndist, std::ptr::addr_of_mut!((*state).next), std::ptr::addr_of_mut!((*state).distbits), (*state).work.as_mut_ptr() as *mut u16);
-if ret != 0 {
-(*strm).msg = c"invalid distances set".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-#[cfg(feature = "zlib-debug")]
-{
-Tracev!(slate_support::stderr(), c"inflate:       codes ok\n".as_ptr() as *mut c_char);
-}
-(*state).mode = 16199;
-if flush == 6 {
-break '__join_7;
-}
-// fallthrough
-}
-}
-}
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                                #[cfg(not(
-                                                                                    feature = "no-gzip"
-                                                                                ))]
-                                                                                {
-                                                                                    copy = (*state)
-                                                                                        .length;
-                                                                                    if copy != 0 {
-                                                                                        if copy
-                                                                                            > have
-                                                                                        {
-                                                                                            copy = have;
-                                                                                        }
-                                                                                        if copy
-                                                                                            > left
-                                                                                        {
-                                                                                            copy = left;
-                                                                                        }
-                                                                                        if copy == 0
-                                                                                        {
-                                                                                            break '__join_7;
-                                                                                        } else {
-                                                                                            #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
-                                                                                            {
-                                                                                                std::ptr::copy_nonoverlapping(((next as *const ()) as *const core::ffi::c_void) as *const u8, ((put as *mut ()) as *mut core::ffi::c_void) as *mut u8, ((copy as size_t) as usize) as usize);
-                                                                                            }
-                                                                                            #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
-                                                                                            {
-                                                                                                std::ptr::copy_nonoverlapping(next as *const u8, put as *mut u8, (copy as size_t) as usize);
-                                                                                            }
-                                                                                            have = have.wrapping_sub(copy);
-                                                                                            let __v224: *mut u8 = next;
-                                                                                            next = __v224.add(copy as usize);
-                                                                                            left = left.wrapping_sub(copy);
-                                                                                            let __v220: *mut u8 = put;
-                                                                                            put = __v220.add(copy as usize);
-                                                                                            let __v217: u32 = (*state).length;
-                                                                                            (*state).length = __v217.wrapping_sub(copy);
-                                                                                            continue '__loop_319;
-                                                                                        }
-                                                                                    } else {
-                                                                                        #[cfg(feature = "zlib-debug")]
-                                                                                        {
-                                                                                            Tracev!(slate_support::stderr(), c"inflate:       stored end\n".as_ptr() as *mut c_char);
-                                                                                        }
-                                                                                        (*state)
-                                                                                            .mode =
-                                                                                            16191;
-                                                                                        continue '__loop_319;
-                                                                                    }
-                                                                                }
-                                                                                #[cfg(
-                                                                                    feature = "no-gzip"
-                                                                                )]
-                                                                                {
-                                                                                    (*state).mode =
-                                                                                        16200;
-                                                                                }
-                                                                            }
-                                                                            #[cfg(not(
-                                                                                feature = "no-gzip"
-                                                                            ))]
-                                                                            {
-                                                                                if (*state).havedict
-                                                                                    == 0
-                                                                                {
-                                                                                    RESTORE!(
-                                                                                        strm, put,
-                                                                                        left, next,
-                                                                                        have,
-                                                                                        state,
-                                                                                        hold, bits
-                                                                                    );
-                                                                                    return 2;
-                                                                                } else {
-                                                                                    #[cfg(all(target_pointer_width = "64", unix))]
-let __v245: u64 = adler32((0 as c_ulong), std::ptr::null::<u8>(), 0u32);
-                                                                                    #[cfg(any(target_pointer_width = "32", windows))]
-let __v245: u32 = adler32((0 as c_ulong), std::ptr::null::<u8>(), 0u32);
-                                                                                    (*state)
-                                                                                        .check =
-                                                                                        __v245;
-                                                                                    (*strm).adler =
-                                                                                        __v245;
-                                                                                    (*state).mode =
-                                                                                        16191;
-                                                                                    // fallthrough
-                                                                                }
-                                                                            }
-                                                                            #[cfg(
-                                                                                feature = "no-gzip"
-                                                                            )]
-                                                                            {
-                                                                                if have >= 6
-                                                                                    && left >= 258
-                                                                                {
-                                                                                    RESTORE!(
-                                                                                        strm, put,
-                                                                                        left, next,
-                                                                                        have,
-                                                                                        state,
-                                                                                        hold, bits
-                                                                                    );
-                                                                                    inflate_fast(
-                                                                                        strm, out,
-                                                                                    );
-                                                                                    LOAD!(
-                                                                                        put, strm,
-                                                                                        left, next,
-                                                                                        have, hold,
-                                                                                        state,
-                                                                                        bits
-                                                                                    );
-                                                                                    if ((*state)
-                                                                                        .mode
-                                                                                        as u32)
-                                                                                        == 16191
-                                                                                    {
-                                                                                        (*state)
-                                                                                            .back =
-                                                                                            -1;
-                                                                                        continue '__loop_319;
-                                                                                    } else {
-                                                                                        continue '__loop_319;
-                                                                                    }
-                                                                                } else {
-                                                                                    (*state).back =
-                                                                                        0;
-                                                                                    '__loop_93: loop {
-                                                                                        *__slate_slot_343 = *unsafe { (*state).lencode }.offset(BITS!(unsafe { (*state).lenbits }, hold) as isize);
-                                                                                        if ((*__slate_slot_343).bits as u32) <= bits {
-break;
-} else {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v11: *mut u8 = next;
-next = __v11.add(1);
-hold = hold.wrapping_add((*__v11 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_93;
-}
-}
-}
-}
-                                                                                    }
-                                                                                    if (*__slate_slot_343).op != 0 && ((*__slate_slot_343).op as i32) & 240 == 0 {
-*__slate_slot_342 = *__slate_slot_343;
-'__loop_88: loop {
-*__slate_slot_343 = *unsafe { (*state).lencode }.offset((((*__slate_slot_342).val as i32) as u32).wrapping_add(BITS!(((*__slate_slot_342).bits as i32) + ((*__slate_slot_342).op as i32), hold) >> ((*__slate_slot_342).bits as i32)) as isize);
-if ((((*__slate_slot_342).bits as i32) + ((*__slate_slot_343).bits as i32)) as u32) <= bits {
-break;
-} else {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v126: *mut u8 = next;
-next = __v126.add(1);
-hold = hold.wrapping_add((*__v126 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_88;
-}
-}
-}
-}
-}
-DROPBITS__2!((*__slate_slot_342).bits, hold, bits);
-(*state).back = (*state).back + ((*__slate_slot_342).bits as i32);
-}
-                                                                                    DROPBITS__2!((*__slate_slot_343).bits, hold, bits);
-                                                                                    (*state).back = (*state).back + ((*__slate_slot_343).bits as i32);
-                                                                                    (*state).length = (*__slate_slot_343).val as u32;
-                                                                                    if ((*__slate_slot_343).op as i32) == 0 {
-#[cfg(feature = "zlib-debug")]
-{
-Tracevv__2!(slate_support::stderr(), if ((*__slate_slot_343).val as i32) >= 32 && ((*__slate_slot_343).val as i32) < 127 { c"inflate:         literal '%c'\n".as_ptr() as *mut c_char } else { c"inflate:         literal 0x%02x\n".as_ptr() as *mut c_char }, (*__slate_slot_343).val);
-}
-(*state).mode = 16205;
-continue '__loop_319;
-} else {
-if ((*__slate_slot_343).op as i32) & 32 != 0 {
-#[cfg(feature = "zlib-debug")]
-{
-Tracevv__3!(slate_support::stderr(), c"inflate:         end of block\n".as_ptr() as *mut c_char);
-}
-(*state).back = -1;
-(*state).mode = 16191;
-continue '__loop_319;
-} else {
-if ((*__slate_slot_343).op as i32) & 64 != 0 {
-(*strm).msg = c"invalid literal/length code".as_ptr() as *mut c_char;
-(*state).mode = 16209;
-continue '__loop_319;
-} else {
-(*state).extra = ((*__slate_slot_343).op as u32) & 15;
-(*state).mode = 16201;
-// fallthrough
-}
-}
-}
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                        #[cfg(not(
-                                                                            feature = "no-gzip"
-                                                                        ))]
-                                                                        {
-                                                                            if flush == 5
-                                                                                || flush == 6
-                                                                            {
-                                                                                break '__join_7;
-                                                                            }
-                                                                        }
-                                                                        #[cfg(feature = "no-gzip")]
-                                                                        {
-                                                                            if (*state).extra != 0 {
-                                                                                '__loop_12: loop {
-                                                                                    if bits
-                                                                                        < ((*state)
-                                                                                            .extra
-                                                                                            as u32)
-                                                                                    {
-                                                                                        loop {
-                                                                                            if have
-                                                                                                == 0
-                                                                                            {
-                                                                                                break '__join_7;
-                                                                                            } else {
-                                                                                                have = have.wrapping_sub(1);
-                                                                                                let __v13: *mut u8 = next;
-                                                                                                next = __v13.add(1);
-                                                                                                hold = hold.wrapping_add((*__v13 as c_ulong) << bits);
-                                                                                                bits = bits.wrapping_add(8);
-                                                                                                if true {
-continue '__loop_12;
-}
-                                                                                            }
-                                                                                        }
-                                                                                    } else {
-                                                                                        if true {
-                                                                                            break;
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                                let __v103: u32 =
-                                                                                    (*state).length;
-                                                                                let __v102: u32 = __v103.wrapping_add(BITS!(unsafe { (*state).extra }, hold));
-                                                                                (*state).length =
-                                                                                    __v102;
-                                                                                DROPBITS!(
-                                                                                    unsafe {
-                                                                                        (*state)
-                                                                                            .extra
-                                                                                    },
-                                                                                    hold,
-                                                                                    bits
-                                                                                );
-                                                                                (*state).back = ((*state).back as u32).wrapping_add((*state).extra) as i32;
-                                                                            }
-                                                                        }
-                                                                        #[cfg(all(
-                                                                            feature = "no-gzip",
-                                                                            feature = "zlib-debug"
-                                                                        ))]
-                                                                        {
-                                                                            Tracevv!(slate_support::stderr(), c"inflate:         length %u\n".as_ptr() as *mut c_char, unsafe { (*state).length });
-                                                                        }
-                                                                        #[cfg(feature = "no-gzip")]
-                                                                        {
-                                                                            (*state).was =
-                                                                                (*state).length;
-                                                                            (*state).mode = 16202;
-                                                                        }
-                                                                    }
-                                                                    #[cfg(not(
-                                                                        feature = "no-gzip"
-                                                                    ))]
-                                                                    {
-                                                                        if (*state).last != 0 {
-                                                                            BYTEBITS!(hold, bits);
-                                                                            (*state).mode = 16206;
-                                                                            continue '__loop_319;
-                                                                        } else {
-                                                                            '__loop_190: loop {
-                                                                                if bits < 3 {
-                                                                                    loop {
-                                                                                        if have == 0
-                                                                                        {
-                                                                                            break '__join_7;
-                                                                                        } else {
-                                                                                            have = have.wrapping_sub(1);
-                                                                                            let __v242: *mut u8 = next;
-                                                                                            next = __v242.add(1);
-                                                                                            hold = hold.wrapping_add((*__v242 as c_ulong) << bits);
-                                                                                            bits = bits.wrapping_add(8);
-                                                                                            if true
-                                                                                            {
-                                                                                                continue '__loop_190;
-                                                                                            }
-                                                                                        }
-                                                                                    }
-                                                                                } else {
-                                                                                    if true {
-                                                                                        break;
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                            (*state).last =
-                                                                                BITS!(1i32, hold)
-                                                                                    as i32;
-                                                                            DROPBITS!(
-                                                                                1i32, hold, bits
-                                                                            );
-                                                                            let __t0: u32 =
-                                                                                BITS!(2i32, hold);
-                                                                            if __t0 == 0 {
-                                                                                #[cfg(
-                                                                                    feature = "zlib-debug"
-                                                                                )]
-                                                                                {
-                                                                                    Tracev__2!(slate_support::stderr(), c"inflate:     stored block%s\n".as_ptr() as *mut c_char, if (*state).last != 0 { c" (last)".as_ptr() as *mut c_char } else { c"".as_ptr() as *mut c_char });
-                                                                                }
-                                                                                (*state).mode =
-                                                                                    16193;
-                                                                            } else {
-                                                                                if __t0 == 1 {
-                                                                                    inflate_fixed(
-                                                                                        state,
-                                                                                    ); // fixed block
-                                                                                    #[cfg(
-                                                                                        feature = "zlib-debug"
-                                                                                    )]
-                                                                                    {
-                                                                                        Tracev__2!(slate_support::stderr(), c"inflate:     fixed codes block%s\n".as_ptr() as *mut c_char, if (*state).last != 0 { c" (last)".as_ptr() as *mut c_char } else { c"".as_ptr() as *mut c_char });
-                                                                                    }
-                                                                                    (*state).mode =
-                                                                                        16199;
-                                                                                    // decode codes
-                                                                                    if flush == 6 {
-                                                                                        break '__join_185;
-                                                                                    }
-                                                                                } else {
-                                                                                    if __t0 == 2 {
-                                                                                        #[cfg(feature = "zlib-debug")]
-                                                                                        {
-                                                                                            Tracev__2!(slate_support::stderr(), c"inflate:     dynamic codes block%s\n".as_ptr() as *mut c_char, if (*state).last != 0 { c" (last)".as_ptr() as *mut c_char } else { c"".as_ptr() as *mut c_char });
-                                                                                        }
-                                                                                        (*state)
-                                                                                            .mode =
-                                                                                            16196;
-                                                                                    } else {
-                                                                                        (*strm).msg = c"invalid block type".as_ptr() as *mut c_char;
-                                                                                        (*state)
-                                                                                            .mode =
-                                                                                            16209;
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                            DROPBITS!(
-                                                                                2i32, hold, bits
-                                                                            );
-                                                                            continue '__loop_319;
-                                                                        }
-                                                                    }
-                                                                    #[cfg(feature = "no-gzip")]
-                                                                    {
-                                                                        '__loop_70: loop {
-                                                                            *__slate_slot_343 = *unsafe { (*state).distcode }.offset(BITS!(unsafe { (*state).distbits }, hold) as isize);
-                                                                            if ((*__slate_slot_343)
-                                                                                .bits
-                                                                                as u32)
-                                                                                <= bits
-                                                                            {
-                                                                                break;
-                                                                            } else {
-                                                                                loop {
-                                                                                    if have == 0 {
-                                                                                        break '__join_7;
-                                                                                    } else {
-                                                                                        have = have.wrapping_sub(1);
-                                                                                        let __v15: *mut u8 = next;
-                                                                                        next = __v15.add(1);
-                                                                                        hold = hold.wrapping_add((*__v15 as c_ulong) << bits);
-                                                                                        bits = bits.wrapping_add(8);
-                                                                                        if true {
-                                                                                            continue '__loop_70;
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                        if ((*__slate_slot_343).op
-                                                                            as i32)
-                                                                            & 240
-                                                                            == 0
-                                                                        {
-                                                                            *__slate_slot_342 =
-                                                                                *__slate_slot_343;
-                                                                            '__loop_65: loop {
-                                                                                *__slate_slot_343 = *unsafe { (*state).distcode }.offset((((*__slate_slot_342).val as i32) as u32).wrapping_add(BITS!(((*__slate_slot_342).bits as i32) + ((*__slate_slot_342).op as i32), hold) >> ((*__slate_slot_342).bits as i32)) as isize);
-                                                                                if ((((*__slate_slot_342).bits as i32) + ((*__slate_slot_343).bits as i32)) as u32) <= bits {
-break;
-} else {
-loop {
-if have == 0 {
-break '__join_7;
-} else {
-have = have.wrapping_sub(1);
-let __v87: *mut u8 = next;
-next = __v87.add(1);
-hold = hold.wrapping_add((*__v87 as c_ulong) << bits);
-bits = bits.wrapping_add(8);
-if true {
-continue '__loop_65;
-}
-}
-}
-}
-                                                                            }
-                                                                            DROPBITS__2!(
-                                                                                (*__slate_slot_342)
-                                                                                    .bits,
-                                                                                hold,
-                                                                                bits
-                                                                            );
-                                                                            (*state).back = (*state).back + ((*__slate_slot_342).bits as i32);
-                                                                        }
-                                                                        DROPBITS__2!(
-                                                                            (*__slate_slot_343)
-                                                                                .bits,
-                                                                            hold,
-                                                                            bits
-                                                                        );
-                                                                        (*state).back = (*state)
-                                                                            .back
-                                                                            + ((*__slate_slot_343)
-                                                                                .bits
-                                                                                as i32);
-                                                                        if ((*__slate_slot_343).op
-                                                                            as i32)
-                                                                            & 64
-                                                                            != 0
-                                                                        {
-                                                                            (*strm).msg = c"invalid distance code".as_ptr() as *mut c_char;
-                                                                            (*state).mode = 16209;
-                                                                            continue '__loop_319;
-                                                                        } else {
-                                                                            (*state).offset =
-                                                                                (*__slate_slot_343)
-                                                                                    .val
-                                                                                    as u32;
-                                                                            (*state).extra =
-                                                                                ((*__slate_slot_343)
-                                                                                    .op
-                                                                                    as u32)
-                                                                                    & 15;
-                                                                            (*state).mode = 16203;
-                                                                            // fallthrough
-                                                                        }
-                                                                    }
-                                                                }
-                                                                #[cfg(not(feature = "no-gzip"))]
-                                                                {
-                                                                    '__loop_282: loop {
-                                                                        if bits < 32 {
-                                                                            loop {
-                                                                                if have == 0 {
-                                                                                    break '__join_7;
-                                                                                } else {
-                                                                                    have = have.wrapping_sub(1);
-                                                                                    let __v317: *mut u8 = next;
-                                                                                    next = __v317
-                                                                                        .add(1);
-                                                                                    hold = hold.wrapping_add((*__v317 as c_ulong) << bits);
-                                                                                    bits = bits.wrapping_add(8);
-                                                                                    if true {
-                                                                                        continue '__loop_282;
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        } else {
-                                                                            if true {
-                                                                                break;
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                    if !unsafe { (*state).head }
-                                                                        .is_null()
-                                                                    {
-                                                                        (*(*state).head).time =
-                                                                            hold;
-                                                                    }
-                                                                    if (*state).flags & 512 != 0
-                                                                        && (*state).wrap & 4 != 0
-                                                                    {
-                                                                        CRC4!(
-                                                                            (*state).check,
-                                                                            hold,
-                                                                            hbuf
-                                                                        );
-                                                                    }
-                                                                    INITBITS!(hold, bits);
-                                                                    (*state).mode = 16183;
-                                                                }
-                                                                #[cfg(feature = "no-gzip")]
-                                                                {
-                                                                    if (*state).extra != 0 {
-                                                                        '__loop_55: loop {
-                                                                            if bits
-                                                                                < ((*state).extra
-                                                                                    as u32)
-                                                                            {
-                                                                                loop {
-                                                                                    if have == 0 {
-                                                                                        break '__join_7;
-                                                                                    } else {
-                                                                                        have = have.wrapping_sub(1);
-                                                                                        let __v17: *mut u8 = next;
-                                                                                        next = __v17.add(1);
-                                                                                        hold = hold.wrapping_add((*__v17 as c_ulong) << bits);
-                                                                                        bits = bits.wrapping_add(8);
-                                                                                        if true {
-                                                                                            continue '__loop_55;
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                            } else {
-                                                                                if true {
-                                                                                    break;
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                        let __v64: u32 =
-                                                                            (*state).offset;
-                                                                        let __v18: u32 = __v64
-                                                                            .wrapping_add(BITS!(
-                                                                                unsafe {
-                                                                                    (*state).extra
-                                                                                },
-                                                                                hold
-                                                                            ));
-                                                                        (*state).offset = __v18;
-                                                                        DROPBITS!(
-                                                                            unsafe {
-                                                                                (*state).extra
-                                                                            },
-                                                                            hold,
-                                                                            bits
-                                                                        );
-                                                                        (*state).back =
-                                                                            ((*state).back as u32)
-                                                                                .wrapping_add(
-                                                                                    (*state).extra,
-                                                                                )
-                                                                                as i32;
-                                                                    }
-                                                                }
-                                                                #[cfg(all(
-                                                                    feature = "no-gzip",
-                                                                    feature = "inflate-strict"
-                                                                ))]
-                                                                {
-                                                                    if (*state).offset
-                                                                        > (*state).dmax
-                                                                    {
-                                                                        (*strm).msg = c"invalid distance too far back".as_ptr() as *mut c_char;
-                                                                        (*state).mode = 16209;
-                                                                        continue '__loop_319;
-                                                                    } else {
-                                                                        #[cfg(
-                                                                            feature = "zlib-debug"
-                                                                        )]
-                                                                        {
-                                                                            Tracevv!(slate_support::stderr(), c"inflate:         distance %u\n".as_ptr() as *mut c_char, unsafe { (*state).offset });
-                                                                        }
-                                                                        (*state).mode = 16204;
-                                                                        // fallthrough
-                                                                    }
-                                                                }
-                                                                #[cfg(all(
-                                                                    feature = "no-gzip",
-                                                                    feature = "zlib-debug",
-                                                                    not(
-                                                                        feature = "inflate-strict"
-                                                                    )
-                                                                ))]
-                                                                {
-                                                                    Tracevv!(slate_support::stderr(), c"inflate:         distance %u\n".as_ptr() as *mut c_char, unsafe { (*state).offset });
-                                                                }
-                                                                #[cfg(all(
-                                                                    feature = "no-gzip",
-                                                                    not(
-                                                                        feature = "inflate-strict"
-                                                                    )
-                                                                ))]
-                                                                {
-                                                                    (*state).mode = 16204;
-                                                                }
-                                                            }
-                                                            #[cfg(not(feature = "no-gzip"))]
-                                                            {
-                                                                '__loop_273: loop {
-                                                                    if bits < 16 {
-                                                                        loop {
-                                                                            if have == 0 {
-                                                                                break '__join_7;
-                                                                            } else {
-                                                                                have = have
-                                                                                    .wrapping_sub(
-                                                                                        1,
-                                                                                    );
-                                                                                let __v308: *mut u8 = next;
-                                                                                next =
-                                                                                    __v308.add(1);
-                                                                                hold = hold
-                                                                                    .wrapping_add(
-                                                                                    (*__v308
-                                                                                        as c_ulong)
-                                                                                        << bits,
-                                                                                );
-                                                                                bits = bits
-                                                                                    .wrapping_add(
-                                                                                        8,
-                                                                                    );
-                                                                                if true {
-                                                                                    continue '__loop_273;
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    } else {
-                                                                        if true {
-                                                                            break;
-                                                                        }
-                                                                    }
-                                                                }
-                                                                if !unsafe { (*state).head }
-                                                                    .is_null()
-                                                                {
-                                                                    (*(*state).head).xflags =
-                                                                        (hold & 255) as i32;
-                                                                    (*(*state).head).os =
-                                                                        (hold >> 8i32) as i32;
-                                                                }
-                                                                if (*state).flags & 512 != 0
-                                                                    && (*state).wrap & 4 != 0
-                                                                {
-                                                                    CRC2!(
-                                                                        (*state).check,
-                                                                        hold,
-                                                                        hbuf
-                                                                    );
-                                                                }
-                                                                INITBITS!(hold, bits);
-                                                                (*state).mode = 16184;
-                                                            }
-                                                            #[cfg(feature = "no-gzip")]
-                                                            {
-                                                                if left == 0 {
-                                                                    break '__join_7;
-                                                                } else {
-                                                                    copy = out.wrapping_sub(left);
-                                                                    if (*state).offset > copy {
-                                                                        // copy from window
-                                                                        copy = unsafe {
-                                                                            (*state).offset
-                                                                        }
-                                                                        .wrapping_sub(copy);
-                                                                        if copy > (*state).whave {
-                                                                            if (*state).sane != 0 {
-                                                                                (*strm).msg = c"invalid distance too far back".as_ptr() as *mut c_char;
-                                                                                (*state).mode =
-                                                                                    16209;
-                                                                                continue '__loop_319;
-                                                                            } else {
-                                                                                #[cfg(all(
-                                                                                    feature = "zlib-debug",
-                                                                                    feature = "inflate-allow-invalid"
-                                                                                ))]
-                                                                                {
-                                                                                    Trace!(slate_support::stderr(), c"inflate.c too far\n".as_ptr() as *mut c_char);
-                                                                                }
-                                                                                #[cfg(
-                                                                                    feature = "inflate-allow-invalid"
-                                                                                )]
-                                                                                {
-                                                                                    copy = copy.wrapping_sub((*state).whave);
-                                                                                    if copy
-                                                                                        > (*state)
-                                                                                            .length
-                                                                                    {
-                                                                                        copy = (*state).length;
-                                                                                    }
-                                                                                    if copy > left {
-                                                                                        copy = left;
-                                                                                    }
-                                                                                    left = left.wrapping_sub(copy);
-                                                                                }
-                                                                                #[cfg(feature = "inflate-allow-invalid")]
-let __v54: u32 = (*state).length;
-                                                                                #[cfg(
-                                                                                    feature = "inflate-allow-invalid"
-                                                                                )]
-                                                                                {
-                                                                                    (*state).length = __v54.wrapping_sub(copy);
-                                                                                    loop {
-                                                                                        let __v21: *mut u8 = put;
-                                                                                        put = __v21
-                                                                                            .add(1);
-                                                                                        *__v21 = 0;
-                                                                                        let __v49: u32 = copy.wrapping_sub(1);
-                                                                                        copy =
-                                                                                            __v49;
-                                                                                        if __v49
-                                                                                            == 0
-                                                                                        {
-                                                                                            break;
-                                                                                        }
-                                                                                    }
-                                                                                    if (*state)
-                                                                                        .length
-                                                                                        == 0
-                                                                                    {
-                                                                                        (*state)
-                                                                                            .mode =
-                                                                                            16200;
-                                                                                        continue '__loop_319;
-                                                                                    } else {
-                                                                                        continue '__loop_319;
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        } else {
-                                                                            #[cfg(
-                                                                                feature = "inflate-allow-invalid"
-                                                                            )]
-                                                                            {
-                                                                                if copy
-                                                                                    > (*state).wnext
-                                                                                {
-                                                                                    copy = copy.wrapping_sub((*state).wnext);
-                                                                                    from = unsafe { (*state).window }.offset(unsafe { (*state).wsize }.wrapping_sub(copy) as isize);
-                                                                                } else {
-                                                                                    from = unsafe { (*state).window }.offset(unsafe { (*state).wnext }.wrapping_sub(copy) as isize);
-                                                                                }
-                                                                                if copy
-                                                                                    > (*state)
-                                                                                        .length
-                                                                                {
-                                                                                    copy = (*state)
-                                                                                        .length;
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                        #[cfg(not(
-                                                                            feature = "inflate-allow-invalid"
-                                                                        ))]
-                                                                        {
-                                                                            if copy > (*state).wnext
-                                                                            {
-                                                                                copy = copy
-                                                                                    .wrapping_sub(
-                                                                                        (*state)
-                                                                                            .wnext,
-                                                                                    );
-                                                                                from = unsafe {
-                                                                                    (*state).window
-                                                                                }
-                                                                                .offset(
-                                                                                    unsafe {
-                                                                                        (*state)
-                                                                                            .wsize
-                                                                                    }
-                                                                                    .wrapping_sub(
-                                                                                        copy,
-                                                                                    )
-                                                                                        as isize,
-                                                                                );
-                                                                            } else {
-                                                                                from = unsafe {
-                                                                                    (*state).window
-                                                                                }
-                                                                                .offset(
-                                                                                    unsafe {
-                                                                                        (*state)
-                                                                                            .wnext
-                                                                                    }
-                                                                                    .wrapping_sub(
-                                                                                        copy,
-                                                                                    )
-                                                                                        as isize,
-                                                                                );
-                                                                            }
-                                                                            if copy
-                                                                                > (*state).length
-                                                                            {
-                                                                                copy =
-                                                                                    (*state).length;
-                                                                            }
-                                                                        }
-                                                                    } else {
-                                                                        // copy from output
-                                                                        from = put.offset(
-                                                                            -((*state).offset
-                                                                                as isize),
-                                                                        );
-                                                                        copy = (*state).length;
-                                                                    }
-                                                                    if copy > left {
-                                                                        copy = left;
-                                                                    }
-                                                                    left = left.wrapping_sub(copy);
-                                                                    let __v43: u32 =
-                                                                        (*state).length;
-                                                                    (*state).length =
-                                                                        __v43.wrapping_sub(copy);
-                                                                    loop {
-                                                                        let __v41: *mut u8 = from;
-                                                                        from = __v41.add(1);
-                                                                        let __v39: *mut u8 = put;
-                                                                        put = __v39.add(1);
-                                                                        *__v39 = *__v41;
-                                                                        let __v36: u32 =
-                                                                            copy.wrapping_sub(1);
-                                                                        copy = __v36;
-                                                                        if __v36 == 0 {
-                                                                            break;
-                                                                        }
-                                                                    }
-                                                                    if (*state).length == 0 {
-                                                                        (*state).mode = 16200;
-                                                                        continue '__loop_319;
-                                                                    } else {
-                                                                        continue '__loop_319;
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                        #[cfg(not(feature = "no-gzip"))]
-                                                        {
-                                                            if (*state).flags & 1024 != 0 {
-                                                                '__loop_261: loop {
-                                                                    if bits < 16 {
-                                                                        loop {
-                                                                            if have == 0 {
-                                                                                break '__join_7;
-                                                                            } else {
-                                                                                have = have
-                                                                                    .wrapping_sub(
-                                                                                        1,
-                                                                                    );
-                                                                                let __v299: *mut u8 = next;
-                                                                                next =
-                                                                                    __v299.add(1);
-                                                                                hold = hold
-                                                                                    .wrapping_add(
-                                                                                    (*__v299
-                                                                                        as c_ulong)
-                                                                                        << bits,
-                                                                                );
-                                                                                bits = bits
-                                                                                    .wrapping_add(
-                                                                                        8,
-                                                                                    );
-                                                                                if true {
-                                                                                    continue '__loop_261;
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    } else {
-                                                                        if true {
-                                                                            break;
-                                                                        }
-                                                                    }
-                                                                }
-                                                                (*state).length = hold as u32;
-                                                                if !unsafe { (*state).head }
-                                                                    .is_null()
-                                                                {
-                                                                    (*(*state).head).extra_len =
-                                                                        hold as u32;
-                                                                }
-                                                                if (*state).flags & 512 != 0
-                                                                    && (*state).wrap & 4 != 0
-                                                                {
-                                                                    CRC2!(
-                                                                        (*state).check,
-                                                                        hold,
-                                                                        hbuf
-                                                                    );
-                                                                }
-                                                                INITBITS!(hold, bits);
-                                                            } else {
-                                                                if !unsafe { (*state).head }
-                                                                    .is_null()
-                                                                {
-                                                                    (*(*state).head).extra =
-                                                                        std::ptr::null_mut::<u8>();
-                                                                }
-                                                            }
-                                                            (*state).mode = 16185;
-                                                        }
-                                                        #[cfg(feature = "no-gzip")]
-                                                        {
-                                                            (*state).mode = 16195;
-                                                        }
-                                                        // fallthrough
-                                                    }
-                                                    #[cfg(not(feature = "no-gzip"))]
-                                                    {
-                                                        if (*state).flags & 1024 != 0 {
-                                                            copy = (*state).length;
-                                                            if copy > have {
-                                                                copy = have;
-                                                            }
-                                                            if copy != 0 {
-                                                                if !unsafe { (*state).head }
-                                                                    .is_null()
-                                                                    && !unsafe {
-                                                                        (*(*state).head).extra
-                                                                    }
-                                                                    .is_null()
-                                                                {
-                                                                    let __v291: u32 = unsafe {
-                                                                        (*(*state).head).extra_len
-                                                                    }
-                                                                    .wrapping_sub((*state).length);
-                                                                    len = __v291;
-                                                                    __v292 = __v291
-                                                                        < (*(*state).head)
-                                                                            .extra_max;
-                                                                } else {
-                                                                    __v292 = false;
-                                                                }
-                                                                if __v292 {
-                                                                    #[cfg(not(any(
-                                                                        target_os = "macos",
-                                                                        all(
-                                                                            target_arch = "arm",
-                                                                            windows
-                                                                        )
-                                                                    )))]
-                                                                    {
-                                                                        std::ptr::copy_nonoverlapping(((next as *const ()) as *const core::ffi::c_void) as *const u8, ((unsafe { (*(*state).head).extra }.add(len as usize) as *mut ()) as *mut core::ffi::c_void) as *mut u8, (((if len.wrapping_add(copy) > (*(*state).head).extra_max { unsafe { (*(*state).head).extra_max }.wrapping_sub(len) } else { copy }) as size_t) as usize) as usize);
-                                                                    }
-                                                                    #[cfg(any(
-                                                                        target_os = "macos",
-                                                                        all(
-                                                                            target_arch = "arm",
-                                                                            windows
-                                                                        )
-                                                                    ))]
-                                                                    {
-                                                                        std::ptr::copy_nonoverlapping(next as *const u8, (unsafe { (*(*state).head).extra }.add(len as usize) as *mut ()) as *mut u8, ((if len.wrapping_add(copy) > (*(*state).head).extra_max { unsafe { (*(*state).head).extra_max }.wrapping_sub(len) } else { copy }) as size_t) as usize);
-                                                                    }
-                                                                }
-                                                                if (*state).flags & 512 != 0
-                                                                    && (*state).wrap & 4 != 0
-                                                                {
-                                                                    (*state).check = crc32(
-                                                                        (*state).check,
-                                                                        next as *const u8,
-                                                                        copy,
-                                                                    );
-                                                                }
-                                                                have = have.wrapping_sub(copy);
-                                                                let __v288: *mut u8 = next;
-                                                                next = __v288.add(copy as usize);
-                                                                let __v285: u32 = (*state).length;
-                                                                (*state).length =
-                                                                    __v285.wrapping_sub(copy);
-                                                            }
-                                                            if (*state).length != 0 {
-                                                                break '__join_7;
-                                                            }
-                                                        }
-                                                        (*state).length = 0;
-                                                        (*state).mode = 16186;
-                                                    }
-                                                    #[cfg(feature = "no-gzip")]
-                                                    {
-                                                        copy = (*state).length;
-                                                        if copy != 0 {
-                                                            if copy > have {
-                                                                copy = have;
-                                                            }
-                                                            if copy > left {
-                                                                copy = left;
-                                                            }
-                                                            if copy == 0 {
-                                                                break '__join_7;
-                                                            } else {
-                                                                #[cfg(not(any(
-                                                                    target_os = "macos",
-                                                                    all(
-                                                                        target_arch = "arm",
-                                                                        windows
-                                                                    )
-                                                                )))]
-                                                                {
-                                                                    std::ptr::copy_nonoverlapping(((next as *const ()) as *const core::ffi::c_void) as *const u8, ((put as *mut ()) as *mut core::ffi::c_void) as *mut u8, ((copy as size_t) as usize) as usize);
-                                                                }
-                                                                #[cfg(any(
-                                                                    target_os = "macos",
-                                                                    all(
-                                                                        target_arch = "arm",
-                                                                        windows
-                                                                    )
-                                                                ))]
-                                                                {
-                                                                    std::ptr::copy_nonoverlapping(
-                                                                        next as *const u8,
-                                                                        put as *mut u8,
-                                                                        (copy as size_t) as usize,
-                                                                    );
-                                                                }
-                                                                have = have.wrapping_sub(copy);
-                                                                let __v215: *mut u8 = next;
-                                                                next = __v215.add(copy as usize);
-                                                                left = left.wrapping_sub(copy);
-                                                                let __v211: *mut u8 = put;
-                                                                put = __v211.add(copy as usize);
-                                                                let __v208: u32 = (*state).length;
-                                                                (*state).length =
-                                                                    __v208.wrapping_sub(copy);
-                                                                continue '__loop_319;
-                                                            }
-                                                        } else {
-                                                            #[cfg(feature = "zlib-debug")]
-                                                            {
-                                                                Tracev!(
-                                                                    slate_support::stderr(),
-                                                                    c"inflate:       stored end\n"
-                                                                        .as_ptr()
-                                                                        as *mut c_char
-                                                                );
-                                                            }
-                                                            (*state).mode = 16191;
-                                                            continue '__loop_319;
-                                                        }
-                                                    }
-                                                }
-                                                #[cfg(not(feature = "no-gzip"))]
-                                                {
-                                                    if (*state).flags & 2048 != 0 {
-                                                        if have == 0 {
-                                                            break '__join_7;
-                                                        } else {
-                                                            copy = 0;
-                                                            loop {
-                                                                let __v283: u32 = copy;
-                                                                copy = __v283.wrapping_add(1);
-                                                                len = *next.add(__v283 as usize)
-                                                                    as u32;
-                                                                if !unsafe { (*state).head }
-                                                                    .is_null()
-                                                                    && !unsafe {
-                                                                        (*(*state).head).name
-                                                                    }
-                                                                    .is_null()
-                                                                    && (*state).length
-                                                                        < (*(*state).head).name_max
-                                                                {
-                                                                    let __v280: u32 =
-                                                                        (*state).length;
-                                                                    (*state).length =
-                                                                        __v280.wrapping_add(1);
-                                                                    *unsafe {
-                                                                        (*(*state).head).name
-                                                                    }
-                                                                    .add(__v280 as usize) =
-                                                                        len as u8;
-                                                                }
-                                                                if !(len != 0 && copy < have) {
-                                                                    break;
-                                                                }
-                                                            }
-                                                            if (*state).flags & 512 != 0
-                                                                && (*state).wrap & 4 != 0
-                                                            {
-                                                                (*state).check = crc32(
-                                                                    (*state).check,
-                                                                    next as *const u8,
-                                                                    copy,
-                                                                );
-                                                            }
-                                                            have = have.wrapping_sub(copy);
-                                                            let __v276: *mut u8 = next;
-                                                            next = __v276.add(copy as usize);
-                                                            if len != 0 {
-                                                                break '__join_7;
-                                                            }
-                                                        }
-                                                    } else {
-                                                        if !unsafe { (*state).head }.is_null() {
-                                                            (*(*state).head).name =
-                                                                std::ptr::null_mut::<u8>();
-                                                        }
-                                                    }
-                                                    (*state).length = 0;
-                                                    (*state).mode = 16187;
-                                                }
-                                                #[cfg(feature = "no-gzip")]
-                                                {
-                                                    if (*state).havedict == 0 {
-                                                        RESTORE!(
-                                                            strm, put, left, next, have, state,
-                                                            hold, bits
-                                                        );
-                                                        return 2;
-                                                    } else {
-                                                        #[cfg(all(target_pointer_width = "64", unix))]
-let __v236: u64 = adler32((0 as c_ulong), std::ptr::null::<u8>(), 0u32);
-                                                        #[cfg(any(target_pointer_width = "32", windows))]
-let __v236: u32 = adler32((0 as c_ulong), std::ptr::null::<u8>(), 0u32);
-                                                        (*state).check = __v236;
-                                                        (*strm).adler = __v236;
-                                                        (*state).mode = 16191;
-                                                        // fallthrough
-                                                    }
-                                                }
-                                            }
-                                            #[cfg(not(feature = "no-gzip"))]
-                                            {
-                                                if (*state).flags & 4096 != 0 {
-                                                    if have == 0 {
-                                                        break '__join_7;
-                                                    } else {
-                                                        copy = 0;
-                                                        loop {
-                                                            let __v274: u32 = copy;
-                                                            copy = __v274.wrapping_add(1);
-                                                            len = *next.add(__v274 as usize) as u32;
-                                                            if !unsafe { (*state).head }.is_null()
-                                                                && !unsafe {
-                                                                    (*(*state).head).comment
-                                                                }
-                                                                .is_null()
-                                                                && (*state).length
-                                                                    < (*(*state).head).comm_max
-                                                            {
-                                                                let __v271: u32 = (*state).length;
-                                                                (*state).length =
-                                                                    __v271.wrapping_add(1);
-                                                                *unsafe {
-                                                                    (*(*state).head).comment
-                                                                }
-                                                                .add(__v271 as usize) = len as u8;
-                                                            }
-                                                            if !(len != 0 && copy < have) {
-                                                                break;
-                                                            }
-                                                        }
-                                                        if (*state).flags & 512 != 0
-                                                            && (*state).wrap & 4 != 0
-                                                        {
-                                                            (*state).check = crc32(
-                                                                (*state).check,
-                                                                next as *const u8,
-                                                                copy,
-                                                            );
-                                                        }
-                                                        have = have.wrapping_sub(copy);
-                                                        let __v267: *mut u8 = next;
-                                                        next = __v267.add(copy as usize);
-                                                        if len != 0 {
-                                                            break '__join_7;
-                                                        }
-                                                    }
-                                                } else {
-                                                    if !unsafe { (*state).head }.is_null() {
-                                                        (*(*state).head).comment =
-                                                            std::ptr::null_mut::<u8>();
-                                                    }
-                                                }
-                                                (*state).mode = 16188;
-                                            }
-                                            #[cfg(feature = "no-gzip")]
-                                            {
-                                                if flush == 5 || flush == 6 {
-                                                    break '__join_7;
-                                                }
-                                            }
+    let mut hbuf: [u8; 4] = [0u8; 4]; // permutation of code lengths
+    if inflateStateCheck(strm) != 0 || unsafe { (*strm).next_out.is_null() }
+        || (unsafe { (*strm).next_in.is_null() }) && (unsafe { (*strm).avail_in }) != 0 {
+        return -2;
+    }
+    state = unsafe { (*strm).state as *mut inflate_state };
+    if (unsafe { (*state).mode }) == TYPE {
+        unsafe {
+            (*state).mode = TYPEDO;
+        }
+    } // skip check
+    LOAD!(put, strm, left, next, have, hold, state, bits);
+    r#in = have;
+    out = left;
+    ret = 0;
+    '__slate_break_0: {
+        loop {
+            #[cfg(not(feature = "no-gzip"))]
+            let mut __t0: i64 = unsafe {
+                match (*state).mode {
+                    HEAD => 0,
+                    FLAGS => 1,
+                    TIME => 2,
+                    OS => 3,
+                    EXLEN => 4,
+                    EXTRA => 5,
+                    NAME => 6,
+                    COMMENT => 7,
+                    HCRC => 8,
+                    DICTID => 9,
+                    DICT => 10,
+                    TYPE => 11,
+                    TYPEDO => 12,
+                    STORED => 13,
+                    COPY_ => 14,
+                    COPY => 15,
+                    TABLE => 16,
+                    LENLENS => 17,
+                    CODELENS => 18,
+                    LEN_ => 19,
+                    LEN => 20,
+                    LENEXT => 21,
+                    DIST => 22,
+                    DISTEXT => 23,
+                    MATCH => 24,
+                    LIT => 25,
+                    CHECK => 26,
+                    LENGTH => 27,
+                    DONE => 28,
+                    BAD => 29,
+                    MEM => 30,
+                    _ => 31,
+                }
+            };
+            #[cfg(feature = "no-gzip")]
+            let mut __t1: i64 = unsafe {
+                match (*state).mode {
+                    HEAD => 0,
+                    DICTID => 1,
+                    DICT => 2,
+                    TYPE => 3,
+                    TYPEDO => 4,
+                    STORED => 5,
+                    COPY_ => 6,
+                    COPY => 7,
+                    TABLE => 8,
+                    LENLENS => 9,
+                    CODELENS => 10,
+                    LEN_ => 11,
+                    LEN => 12,
+                    LENEXT => 13,
+                    DIST => 14,
+                    DISTEXT => 15,
+                    MATCH => 16,
+                    LIT => 17,
+                    CHECK => 18,
+                    DONE => 19,
+                    BAD => 20,
+                    MEM => 21,
+                    _ => 22,
+                }
+            };
+            loop {
+                #[cfg(not(feature = "no-gzip"))]
+                {
+                    match __t0 {
+                        0 => {
+                            if (unsafe { (*state).wrap }) == 0 {
+                                unsafe {
+                                    (*state).mode = TYPEDO;
+                                }
+                            } else {
+                                while bits < (16i32 as u32) {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v1: *mut u8 = next;
+                                    next = unsafe { __v1.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v1 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                if (unsafe { (*state).wrap }) & 2 != 0 && hold == 0x8b1f {
+                                    // gzip header
+                                    if (unsafe { (*state).wbits }) == 0 {
+                                        unsafe {
+                                            (*state).wbits = 15;
                                         }
-                                        #[cfg(not(feature = "no-gzip"))]
+                                    }
+                                    unsafe {
+                                        (*state).check = crc32(
+                                            0 as c_ulong,
+                                            core::ptr::null::<u8>(),
+                                            0u32,
+                                        );
+                                        CRC2!((*state).check, hold, hbuf);
+                                    }
+                                    INITBITS!(hold, bits);
+                                    unsafe {
+                                        (*state).mode = FLAGS;
+                                    }
+                                    break;
+                                }
+                                if !unsafe { (*state).head.is_null() } {
+                                    unsafe {
+                                        (*(*state).head).done = -1;
+                                    }
+                                }
+                                if (unsafe { (*state).wrap }) & 1 == 0
+                                    || ((BITS!(8i32, hold) << 8i32) as c_ulong)
+                                        .wrapping_add(hold >> 8i32) % 31 != 0 {
+                                    unsafe {
+                                        (*strm).msg = c"incorrect header check".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                } // check if zlib header allowed
+                                if BITS!(4i32, hold) != 8 {
+                                    unsafe {
+                                        (*strm).msg = c"unknown compression method".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                                DROPBITS!(4i32, hold, bits);
+                                len = BITS!(4i32, hold).wrapping_add(8);
+                                if (unsafe { (*state).wbits }) == 0 {
+                                    unsafe {
+                                        (*state).wbits = len;
+                                    }
+                                }
+                                if len > 15 || len > unsafe { (*state).wbits } {
+                                    unsafe {
+                                        (*strm).msg = c"invalid window size".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                                unsafe {
+                                    (*state).dmax = 1u32 << len;
+                                    (*state).flags = 0;
+                                } // indicate zlib header
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracev!(
+                                        slate_support::stderr(),
+                                        c"inflate:   zlib header ok\n".as_ptr() as *mut c_char
+                                    );
+                                }
+                                let __v4: c_ulong = unsafe {
+                                    adler32(0 as c_ulong, core::ptr::null::<u8>(), 0u32)
+                                };
+                                unsafe {
+                                    (*state).check = __v4;
+                                    (*strm).adler = __v4;
+                                    (*state).mode = (if hold & 0x200 != 0 {
+                                        DICTID as i32
+                                    } else {
+                                        TYPE as i32
+                                    }) as u32;
+                                }
+                                INITBITS!(hold, bits);
+                            }
+                            break;
+                        }
+                        1 => {
+                            while bits < (16i32 as u32) {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v5: *mut u8 = next;
+                                next = unsafe { __v5.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v5 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            unsafe {
+                                (*state).flags = hold as i32;
+                            }
+                            if (unsafe { (*state).flags }) & 0xff != 8 {
+                                unsafe {
+                                    (*strm).msg = c"unknown compression method".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            if (unsafe { (*state).flags }) & 0xe000 != 0 {
+                                unsafe {
+                                    (*strm).msg = c"unknown header flags set".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            if !unsafe { (*state).head.is_null() } {
+                                unsafe {
+                                    (*(*state).head).text = (hold >> 8i32 & 1) as i32;
+                                }
+                            }
+                            if (unsafe { (*state).flags }) & 0x0200 != 0
+                                && (unsafe { (*state).wrap }) & 4 != 0 {
+                                unsafe {
+                                    CRC2!((*state).check, hold, hbuf);
+                                }
+                            }
+                            INITBITS!(hold, bits);
+                            unsafe {
+                                (*state).mode = TIME;
+                            }
+                            // fallthrough
+                            __t0 = 2;
+                            continue;
+                        }
+                        2 => {
+                            while bits < (32i32 as u32) {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v7: *mut u8 = next;
+                                next = unsafe { __v7.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v7 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            if !unsafe { (*state).head.is_null() } {
+                                unsafe {
+                                    (*(*state).head).time = hold;
+                                }
+                            }
+                            if (unsafe { (*state).flags }) & 0x0200 != 0
+                                && (unsafe { (*state).wrap }) & 4 != 0 {
+                                unsafe {
+                                    CRC4!((*state).check, hold, hbuf);
+                                }
+                            }
+                            INITBITS!(hold, bits);
+                            unsafe {
+                                (*state).mode = OS;
+                            }
+                            // fallthrough
+                            __t0 = 3;
+                            continue;
+                        }
+                        3 => {
+                            while bits < (16i32 as u32) {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v9: *mut u8 = next;
+                                next = unsafe { __v9.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v9 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            if !unsafe { (*state).head.is_null() } {
+                                unsafe {
+                                    (*(*state).head).xflags = (hold & 0xff) as i32;
+                                    (*(*state).head).os = (hold >> 8i32) as i32;
+                                }
+                            }
+                            if (unsafe { (*state).flags }) & 0x0200 != 0
+                                && (unsafe { (*state).wrap }) & 4 != 0 {
+                                unsafe {
+                                    CRC2!((*state).check, hold, hbuf);
+                                }
+                            }
+                            INITBITS!(hold, bits);
+                            unsafe {
+                                (*state).mode = EXLEN;
+                            }
+                            // fallthrough
+                            __t0 = 4;
+                            continue;
+                        }
+                        4 => {
+                            if (unsafe { (*state).flags }) & 0x0400 != 0 {
+                                while bits < (16i32 as u32) {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v11: *mut u8 = next;
+                                    next = unsafe { __v11.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v11 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                unsafe {
+                                    (*state).length = hold as u32;
+                                }
+                                if !unsafe { (*state).head.is_null() } {
+                                    unsafe {
+                                        (*(*state).head).extra_len = hold as u32;
+                                    }
+                                }
+                                if (unsafe { (*state).flags }) & 0x0200 != 0
+                                    && (unsafe { (*state).wrap }) & 4 != 0 {
+                                    unsafe {
+                                        CRC2!((*state).check, hold, hbuf);
+                                    }
+                                }
+                                INITBITS!(hold, bits);
+                            } else {
+                                if !unsafe { (*state).head.is_null() } {
+                                    unsafe {
+                                        (*(*state).head).extra = core::ptr::null_mut::<u8>();
+                                    }
+                                }
+                            }
+                            unsafe {
+                                (*state).mode = EXTRA;
+                            }
+                            // fallthrough
+                            __t0 = 5;
+                            continue;
+                        }
+                        5 => {
+                            if (unsafe { (*state).flags }) & 0x0400 != 0 {
+                                copy = unsafe { (*state).length };
+                                if copy > have {
+                                    copy = have;
+                                }
+                                if copy != 0 {
+                                    let __v13: bool = if !unsafe { (*state).head.is_null() }
+                                        && !unsafe { (*(*state).head).extra.is_null() } {
+                                        let __v14: u32 = unsafe {
+                                            (*(*state).head).extra_len.wrapping_sub((*state).length)
+                                        };
+                                        len = __v14;
+                                        __v14 < unsafe { (*(*state).head).extra_max }
+                                    } else {
+                                        false
+                                    };
+                                    if __v13 {
+                                        #[cfg(any(unix, not(target_arch = "arm")))]
                                         {
-                                            if (*state).flags & 512 != 0 {
-                                                '__loop_212: loop {
-                                                    if bits < 16 {
-                                                        loop {
-                                                            if have == 0 {
-                                                                break '__join_7;
-                                                            } else {
-                                                                have = have.wrapping_sub(1);
-                                                                let __v263: *mut u8 = next;
-                                                                next = __v263.add(1);
-                                                                hold = hold.wrapping_add(
-                                                                    (*__v263 as c_ulong) << bits,
-                                                                );
-                                                                bits = bits.wrapping_add(8);
-                                                                if true {
-                                                                    continue '__loop_212;
-                                                                }
-                                                            }
-                                                        }
+                                            unsafe {
+                                                core::ptr::copy_nonoverlapping(
+                                                    ((next as *const ()) as *const core::ffi::c_void)
+                                                        as *const u8,
+                                                    (((*(*state).head).extra.add(len as usize) as *mut ())
+                                                        as *mut core::ffi::c_void) as *mut u8,
+                                                    (((if len.wrapping_add(copy) > (*(*state).head).extra_max {
+                                                        (*(*state).head).extra_max.wrapping_sub(len)
                                                     } else {
-                                                        if true {
-                                                            break;
-                                                        }
-                                                    }
-                                                }
-                                                if (*state).wrap & 4 != 0
-                                                    && hold != (*state).check & 65535
-                                                {
-                                                    (*strm).msg = c"header crc mismatch".as_ptr()
-                                                        as *mut c_char;
-                                                    (*state).mode = 16209;
-                                                    continue '__loop_319;
-                                                } else {
-                                                    INITBITS!(hold, bits);
-                                                }
-                                            }
-                                            if !unsafe { (*state).head }.is_null() {
-                                                (*(*state).head).hcrc = (*state).flags >> 9i32 & 1;
-                                                (*(*state).head).done = 1;
-                                            }
+                                                        copy
+                                                    }) as size_t) as usize) as usize,
+                                                )
+                                            };
                                         }
-                                        #[cfg(all(
-                                            target_pointer_width = "64",
-                                            unix,
-                                            not(feature = "no-gzip")
-                                        ))]
-                                        let __v256: u64 =
-                                            crc32((0 as c_ulong), std::ptr::null::<u8>(), 0u32);
-                                        #[cfg(all(
-                                            any(target_pointer_width = "32", windows),
-                                            not(feature = "no-gzip")
-                                        ))]
-                                        let __v256: u32 =
-                                            crc32((0 as c_ulong), std::ptr::null::<u8>(), 0u32);
-                                        #[cfg(not(feature = "no-gzip"))]
+                                        #[cfg(all(target_arch = "arm", windows))]
                                         {
-                                            (*state).check = __v256;
-                                            (*strm).adler = __v256;
-                                            (*state).mode = 16191;
+                                            unsafe {
+                                                core::ptr::copy_nonoverlapping(
+                                                    (next as *const ()) as *const u8,
+                                                    ((*(*state).head).extra.add(len as usize) as *mut ())
+                                                        as *mut u8,
+                                                    ((if len.wrapping_add(copy) > (*(*state).head).extra_max {
+                                                        (*(*state).head).extra_max.wrapping_sub(len)
+                                                    } else {
+                                                        copy
+                                                    }) as size_t) as usize,
+                                                )
+                                            };
                                         }
-                                        #[cfg(feature = "no-gzip")]
-                                        {
-                                            if (*state).last != 0 {
-                                                BYTEBITS!(hold, bits);
-                                                (*state).mode = 16206;
+                                    }
+                                    if (unsafe { (*state).flags }) & 0x0200 != 0
+                                        && (unsafe { (*state).wrap }) & 4 != 0 {
+                                        unsafe {
+                                            (*state).check = crc32(
+                                                (*state).check,
+                                                next as *const u8,
+                                                copy,
+                                            );
+                                        }
+                                    }
+                                    have = have.wrapping_sub(copy);
+                                    next = unsafe { next.add(copy as usize) };
+                                    unsafe {
+                                        (*state).length = (*state).length.wrapping_sub(copy);
+                                    }
+                                }
+                                if (unsafe { (*state).length }) != 0 {
+                                    break '__slate_break_0;
+                                }
+                            }
+                            unsafe {
+                                (*state).length = 0;
+                                (*state).mode = NAME;
+                            }
+                            // fallthrough
+                            __t0 = 6;
+                            continue;
+                        }
+                        6 => {
+                            if (unsafe { (*state).flags }) & 0x0800 != 0 {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                copy = 0;
+                                loop {
+                                    let __v15: u32 = copy;
+                                    copy = __v15.wrapping_add(1);
+                                    len = unsafe { *next.add(__v15 as usize) as u32 };
+                                    if !unsafe { (*state).head.is_null() }
+                                        && !unsafe { (*(*state).head).name.is_null() }
+                                        && unsafe { (*state).length < (*(*state).head).name_max } {
+                                        let __v16: *mut u8 = unsafe { (*(*state).head).name };
+                                        let __v17: *mut inflate_state = state;
+                                        let __v18: u32 = unsafe { (*__v17).length };
+                                        unsafe {
+                                            (*__v17).length = __v18.wrapping_add(1);
+                                            *__v16.add(__v18 as usize) = len as u8;
+                                        }
+                                    }
+                                    if !(len != 0 && copy < have) {
+                                        break;
+                                    }
+                                }
+                                if (unsafe { (*state).flags }) & 0x0200 != 0
+                                    && (unsafe { (*state).wrap }) & 4 != 0 {
+                                    unsafe {
+                                        (*state).check = crc32(
+                                            (*state).check,
+                                            next as *const u8,
+                                            copy,
+                                        );
+                                    }
+                                }
+                                have = have.wrapping_sub(copy);
+                                next = unsafe { next.add(copy as usize) };
+                                if len != 0 {
+                                    break '__slate_break_0;
+                                }
+                            } else {
+                                if !unsafe { (*state).head.is_null() } {
+                                    unsafe {
+                                        (*(*state).head).name = core::ptr::null_mut::<u8>();
+                                    }
+                                }
+                            }
+                            unsafe {
+                                (*state).length = 0;
+                                (*state).mode = COMMENT;
+                            }
+                            // fallthrough
+                            __t0 = 7;
+                            continue;
+                        }
+                        7 => {
+                            if (unsafe { (*state).flags }) & 0x1000 != 0 {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                copy = 0;
+                                loop {
+                                    let __v20: u32 = copy;
+                                    copy = __v20.wrapping_add(1);
+                                    len = unsafe { *next.add(__v20 as usize) as u32 };
+                                    if !unsafe { (*state).head.is_null() }
+                                        && !unsafe { (*(*state).head).comment.is_null() }
+                                        && unsafe { (*state).length < (*(*state).head).comm_max } {
+                                        let __v21: *mut u8 = unsafe { (*(*state).head).comment };
+                                        let __v22: *mut inflate_state = state;
+                                        let __v23: u32 = unsafe { (*__v22).length };
+                                        unsafe {
+                                            (*__v22).length = __v23.wrapping_add(1);
+                                            *__v21.add(__v23 as usize) = len as u8;
+                                        }
+                                    }
+                                    if !(len != 0 && copy < have) {
+                                        break;
+                                    }
+                                }
+                                if (unsafe { (*state).flags }) & 0x0200 != 0
+                                    && (unsafe { (*state).wrap }) & 4 != 0 {
+                                    unsafe {
+                                        (*state).check = crc32(
+                                            (*state).check,
+                                            next as *const u8,
+                                            copy,
+                                        );
+                                    }
+                                }
+                                have = have.wrapping_sub(copy);
+                                next = unsafe { next.add(copy as usize) };
+                                if len != 0 {
+                                    break '__slate_break_0;
+                                }
+                            } else {
+                                if !unsafe { (*state).head.is_null() } {
+                                    unsafe {
+                                        (*(*state).head).comment = core::ptr::null_mut::<u8>();
+                                    }
+                                }
+                            }
+                            unsafe {
+                                (*state).mode = HCRC;
+                            }
+                            // fallthrough
+                            __t0 = 8;
+                            continue;
+                        }
+                        8 => {
+                            if (unsafe { (*state).flags }) & 0x0200 != 0 {
+                                while bits < (16i32 as u32) {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v25: *mut u8 = next;
+                                    next = unsafe { __v25.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v25 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                if (unsafe { (*state).wrap }) & 4 != 0
+                                    && hold != (unsafe { (*state).check }) & 0xffff {
+                                    unsafe {
+                                        (*strm).msg = c"header crc mismatch".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                                INITBITS!(hold, bits);
+                            }
+                            if !unsafe { (*state).head.is_null() } {
+                                unsafe {
+                                    (*(*state).head).hcrc = (*state).flags >> 9i32 & 1;
+                                    (*(*state).head).done = 1;
+                                }
+                            }
+                            let __v27: c_ulong = unsafe {
+                                crc32(0 as c_ulong, core::ptr::null::<u8>(), 0u32)
+                            };
+                            unsafe {
+                                (*state).check = __v27;
+                                (*strm).adler = __v27;
+                                (*state).mode = TYPE;
+                            }
+                            break;
+                        }
+                        9 => {
+                            while bits < (32i32 as u32) {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v28: *mut u8 = next;
+                                next = unsafe { __v28.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v28 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            let __v30: c_ulong = ZSWAP32!(hold);
+                            unsafe {
+                                (*state).check = __v30;
+                                (*strm).adler = __v30;
+                            }
+                            INITBITS!(hold, bits);
+                            unsafe {
+                                (*state).mode = DICT;
+                            }
+                            // fallthrough
+                            __t0 = 10;
+                            continue;
+                        }
+                        10 => {
+                            if (unsafe { (*state).havedict }) == 0 {
+                                RESTORE!(strm, put, left, next, have, state, hold, bits);
+                                return 2;
+                            }
+                            let __v31: c_ulong = unsafe {
+                                adler32(0 as c_ulong, core::ptr::null::<u8>(), 0u32)
+                            };
+                            unsafe {
+                                (*state).check = __v31;
+                                (*strm).adler = __v31;
+                                (*state).mode = TYPE;
+                            }
+                            // fallthrough
+                            __t0 = 11;
+                            continue;
+                        }
+                        11 => {
+                            if flush == 5 || flush == 6 {
+                                break '__slate_break_0;
+                            }
+                            // fallthrough
+                            __t0 = 12;
+                            continue;
+                        }
+                        12 => {
+                            if (unsafe { (*state).last }) != 0 {
+                                BYTEBITS!(hold, bits);
+                                unsafe {
+                                    (*state).mode = CHECK;
+                                }
+                                break;
+                            }
+                            while bits < (3i32 as u32) {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v32: *mut u8 = next;
+                                next = unsafe { __v32.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v32 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            unsafe {
+                                (*state).last = BITS!(1i32, hold) as i32;
+                            }
+                            DROPBITS!(1i32, hold, bits);
+                            match BITS!(2i32, hold) {
+                                0 => {
+                                    #[cfg(feature = "zlib-debug")]
+                                    {
+                                        Tracev!(
+                                            slate_support::stderr(),
+                                            c"inflate:     stored block%s\n".as_ptr() as *mut c_char,
+                                            if (unsafe { (*state).last }) != 0 {
+                                                c" (last)".as_ptr() as *mut c_char
                                             } else {
-                                                '__loop_181: loop {
-                                                    if bits < 3 {
-                                                        loop {
-                                                            if have == 0 {
-                                                                break '__join_7;
-                                                            } else {
-                                                                have = have.wrapping_sub(1);
-                                                                let __v22: *mut u8 = next;
-                                                                next = __v22.add(1);
-                                                                hold = hold.wrapping_add(
-                                                                    (*__v22 as c_ulong) << bits,
-                                                                );
-                                                                bits = bits.wrapping_add(8);
-                                                                if true {
-                                                                    continue '__loop_181;
-                                                                }
-                                                            }
-                                                        }
-                                                    } else {
-                                                        if true {
-                                                            break;
-                                                        }
-                                                    }
+                                                c"".as_ptr() as *mut c_char
+                                            }
+                                        );
+                                    } // stored block
+                                    unsafe {
+                                        (*state).mode = STORED;
+                                    }
+                                }
+                                1 => {
+                                    unsafe { inflate_fixed(state) }; // fixed block
+                                    #[cfg(feature = "zlib-debug")]
+                                    {
+                                        Tracev!(
+                                            slate_support::stderr(),
+                                            c"inflate:     fixed codes block%s\n".as_ptr()
+                                                as *mut c_char,
+                                            if (unsafe { (*state).last }) != 0 {
+                                                c" (last)".as_ptr() as *mut c_char
+                                            } else {
+                                                c"".as_ptr() as *mut c_char
+                                            }
+                                        );
+                                    }
+                                    unsafe {
+                                        (*state).mode = LEN_;
+                                    } // decode codes
+                                    if flush == 6 {
+                                        DROPBITS!(2i32, hold, bits);
+                                        break '__slate_break_0;
+                                    }
+                                }
+                                2 => {
+                                    #[cfg(feature = "zlib-debug")]
+                                    {
+                                        Tracev!(
+                                            slate_support::stderr(),
+                                            c"inflate:     dynamic codes block%s\n".as_ptr()
+                                                as *mut c_char,
+                                            if (unsafe { (*state).last }) != 0 {
+                                                c" (last)".as_ptr() as *mut c_char
+                                            } else {
+                                                c"".as_ptr() as *mut c_char
+                                            }
+                                        );
+                                    } // dynamic block
+                                    unsafe {
+                                        (*state).mode = TABLE;
+                                    }
+                                }
+                                _ => {
+                                    unsafe {
+                                        (*strm).msg = c"invalid block type".as_ptr() as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                }
+                            }
+                            DROPBITS!(2i32, hold, bits);
+                            break;
+                        }
+                        13 => {
+                            BYTEBITS!(hold, bits); // go to byte boundary
+                            while bits < (32i32 as u32) {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v35: *mut u8 = next;
+                                next = unsafe { __v35.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v35 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            if hold & 0xffff != hold >> 16i32 ^ 0xffff {
+                                unsafe {
+                                    (*strm).msg = c"invalid stored block lengths".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            unsafe {
+                                (*state).length = (hold as u32) & 0xffff;
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracev!(
+                                        slate_support::stderr(),
+                                        c"inflate:       stored length %u\n".as_ptr()
+                                            as *mut c_char,
+                                        (*state).length
+                                    );
+                                }
+                            }
+                            INITBITS!(hold, bits);
+                            unsafe {
+                                (*state).mode = COPY_;
+                            }
+                            if flush == 6 {
+                                break '__slate_break_0;
+                            }
+                            // fallthrough
+                            __t0 = 14;
+                            continue;
+                        }
+                        14 => {
+                            unsafe {
+                                (*state).mode = COPY;
+                            }
+                            // fallthrough
+                            __t0 = 15;
+                            continue;
+                        }
+                        15 => {
+                            copy = unsafe { (*state).length };
+                            if copy != 0 {
+                                if copy > have {
+                                    copy = have;
+                                }
+                                if copy > left {
+                                    copy = left;
+                                }
+                                if copy == 0 {
+                                    break '__slate_break_0;
+                                }
+                                #[cfg(any(unix, not(target_arch = "arm")))]
+                                {
+                                    unsafe {
+                                        core::ptr::copy_nonoverlapping(
+                                            ((next as *const ()) as *const core::ffi::c_void)
+                                                as *const u8,
+                                            ((put as *mut ()) as *mut core::ffi::c_void) as *mut u8,
+                                            ((copy as size_t) as usize) as usize,
+                                        )
+                                    };
+                                }
+                                #[cfg(all(target_arch = "arm", windows))]
+                                {
+                                    unsafe {
+                                        core::ptr::copy_nonoverlapping(
+                                            (next as *const ()) as *const u8,
+                                            (put as *mut ()) as *mut u8,
+                                            (copy as size_t) as usize,
+                                        )
+                                    };
+                                }
+                                have = have.wrapping_sub(copy);
+                                next = unsafe { next.add(copy as usize) };
+                                left = left.wrapping_sub(copy);
+                                put = unsafe { put.add(copy as usize) };
+                                unsafe {
+                                    (*state).length = (*state).length.wrapping_sub(copy);
+                                }
+                            } else {
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracev!(
+                                        slate_support::stderr(),
+                                        c"inflate:       stored end\n".as_ptr() as *mut c_char
+                                    );
+                                }
+                                unsafe {
+                                    (*state).mode = TYPE;
+                                }
+                            }
+                            break;
+                        }
+                        16 => {
+                            while bits < (14i32 as u32) {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v37: *mut u8 = next;
+                                next = unsafe { __v37.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v37 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            unsafe {
+                                (*state).nlen = BITS!(5i32, hold).wrapping_add(257);
+                            }
+                            DROPBITS!(5i32, hold, bits);
+                            unsafe {
+                                (*state).ndist = BITS!(5i32, hold).wrapping_add(1);
+                            }
+                            DROPBITS!(5i32, hold, bits);
+                            unsafe {
+                                (*state).ncode = BITS!(4i32, hold).wrapping_add(4);
+                            }
+                            DROPBITS!(4i32, hold, bits);
+                            #[cfg(not(feature = "pkzip-bug"))]
+                            {
+                                if (unsafe { (*state).nlen }) > 286
+                                    || (unsafe { (*state).ndist }) > 30 {
+                                    unsafe {
+                                        (*strm).msg = c"too many length or distance symbols"
+                                            .as_ptr() as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                            }
+                            #[cfg(feature = "zlib-debug")]
+                            {
+                                Tracev!(
+                                    slate_support::stderr(),
+                                    c"inflate:       table sizes ok\n".as_ptr() as *mut c_char
+                                );
+                            }
+                            unsafe {
+                                (*state).have = 0;
+                                (*state).mode = LENLENS;
+                            }
+                            // fallthrough
+                            __t0 = 17;
+                            continue;
+                        }
+                        17 => {
+                            while unsafe { (*state).have < (*state).ncode } {
+                                while bits < (3i32 as u32) {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v39: *mut u8 = next;
+                                    next = unsafe { __v39.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v39 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                let __v41: *mut inflate_state = state;
+                                let __v42: u32 = unsafe { (*__v41).have };
+                                unsafe {
+                                    (*__v41).have = __v42.wrapping_add(1);
+                                    *(*state).lens
+                                        .as_mut_ptr()
+                                        .offset((order.0[__v42 as usize] as i32) as isize) = BITS!(
+                                        3i32,
+                                        hold
+                                    ) as u16;
+                                }
+                                DROPBITS!(3i32, hold, bits);
+                            }
+                            while (unsafe { (*state).have }) < 19 {
+                                let __v44: *mut inflate_state = state;
+                                let __v45: u32 = unsafe { (*__v44).have };
+                                unsafe {
+                                    (*__v44).have = __v45.wrapping_add(1);
+                                    *(*state).lens
+                                        .as_mut_ptr()
+                                        .offset((order.0[__v45 as usize] as i32) as isize) = 0;
+                                }
+                            }
+                            unsafe {
+                                (*state).next = (*state).codes.as_mut_ptr();
+                            }
+                            let __v47: *const __SlateRecord_inftrees_h_24 = unsafe {
+                                (*state).next as *const __SlateRecord_inftrees_h_24
+                            };
+                            unsafe {
+                                (*state).distcode = __v47;
+                                (*state).lencode = __v47;
+                                (*state).lenbits = 7;
+                            }
+                            ret = unsafe {
+                                inflate_table(
+                                    CODES,
+                                    (*state).lens.as_mut_ptr(),
+                                    19u32,
+                                    core::ptr::addr_of_mut!((*state).next),
+                                    core::ptr::addr_of_mut!((*state).lenbits),
+                                    (*state).work.as_mut_ptr(),
+                                )
+                            };
+                            if ret != 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid code lengths set".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            #[cfg(feature = "zlib-debug")]
+                            {
+                                Tracev!(
+                                    slate_support::stderr(),
+                                    c"inflate:       code lengths ok\n".as_ptr() as *mut c_char
+                                );
+                            }
+                            unsafe {
+                                (*state).have = 0;
+                                (*state).mode = CODELENS;
+                            }
+                            // fallthrough
+                            __t0 = 18;
+                            continue;
+                        }
+                        18 => {
+                            while unsafe {
+                                (*state).have < (*state).nlen.wrapping_add((*state).ndist)
+                            } {
+                                loop {
+                                    here = unsafe {
+                                        *(*state).lencode
+                                            .add(BITS!((*state).lenbits, hold) as usize)
+                                    };
+                                    if (here.bits as u32) <= bits {
+                                        break;
+                                    }
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v49: *mut u8 = next;
+                                    next = unsafe { __v49.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v49 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                if (here.val as i32) < 16 {
+                                    DROPBITS__2!(here.bits, hold, bits);
+                                    let __v50: *mut inflate_state = state;
+                                    let __v51: u32 = unsafe { (*__v50).have };
+                                    unsafe {
+                                        (*__v50).have = __v51.wrapping_add(1);
+                                        *(*state).lens.as_mut_ptr().add(__v51 as usize) = here.val;
+                                    }
+                                } else {
+                                    if (here.val as i32) == 16 {
+                                        while bits < (((here.bits as i32) + 2) as u32) {
+                                            if have == 0 {
+                                                break '__slate_break_0;
+                                            }
+                                            have = have.wrapping_sub(1);
+                                            let __v52: *mut u8 = next;
+                                            next = unsafe { __v52.add(1) };
+                                            hold = hold
+                                                .wrapping_add((unsafe { *__v52 as c_ulong }) << bits);
+                                            bits = bits.wrapping_add(8);
+                                        }
+                                        DROPBITS__2!(here.bits, hold, bits);
+                                        if (unsafe { (*state).have }) == 0 {
+                                            unsafe {
+                                                (*strm).msg = c"invalid bit length repeat".as_ptr()
+                                                    as *mut c_char;
+                                                (*state).mode = BAD;
+                                            }
+                                            break;
+                                        }
+                                        len = unsafe {
+                                            *(*state).lens
+                                                .as_mut_ptr()
+                                                .add((*state).have.wrapping_sub(1) as usize) as u32
+                                        };
+                                        copy = 3u32.wrapping_add(BITS!(2i32, hold));
+                                        DROPBITS!(2i32, hold, bits);
+                                    } else {
+                                        if (here.val as i32) == 17 {
+                                            while bits < (((here.bits as i32) + 3) as u32) {
+                                                if have == 0 {
+                                                    break '__slate_break_0;
                                                 }
-                                                (*state).last = BITS!(1i32, hold) as i32;
-                                                DROPBITS!(1i32, hold, bits);
-                                                let __t23: u32 = BITS!(2i32, hold);
-                                                if __t23 == 0 {
-                                                    #[cfg(feature = "zlib-debug")]
-                                                    {
-                                                        Tracev__2!(
-                                                            slate_support::stderr(),
-                                                            c"inflate:     stored block%s\n"
-                                                                .as_ptr()
-                                                                as *mut c_char,
-                                                            if (*state).last != 0 {
-                                                                c" (last)".as_ptr() as *mut c_char
-                                                            } else {
-                                                                c"".as_ptr() as *mut c_char
-                                                            }
-                                                        );
-                                                    }
-                                                    (*state).mode = 16193;
-                                                } else {
-                                                    if __t23 == 1 {
-                                                        inflate_fixed(state); // fixed block
-                                                        #[cfg(feature = "zlib-debug")]
-                                                        {
-                                                            Tracev__2!(slate_support::stderr(), c"inflate:     fixed codes block%s\n".as_ptr() as *mut c_char, if (*state).last != 0 { c" (last)".as_ptr() as *mut c_char } else { c"".as_ptr() as *mut c_char });
-                                                        }
-                                                        (*state).mode = 16199;
-                                                        // decode codes
-                                                        if flush == 6 {
-                                                            break '__join_185;
-                                                        }
-                                                    } else {
-                                                        if __t23 == 2 {
-                                                            #[cfg(feature = "zlib-debug")]
-                                                            {
-                                                                Tracev__2!(slate_support::stderr(), c"inflate:     dynamic codes block%s\n".as_ptr() as *mut c_char, if (*state).last != 0 { c" (last)".as_ptr() as *mut c_char } else { c"".as_ptr() as *mut c_char });
-                                                            }
-                                                            (*state).mode = 16196;
-                                                        } else {
-                                                            (*strm).msg = c"invalid block type"
-                                                                .as_ptr()
-                                                                as *mut c_char;
-                                                            (*state).mode = 16209;
-                                                        }
-                                                    }
+                                                have = have.wrapping_sub(1);
+                                                let __v55: *mut u8 = next;
+                                                next = unsafe { __v55.add(1) };
+                                                hold = hold
+                                                    .wrapping_add((unsafe { *__v55 as c_ulong }) << bits);
+                                                bits = bits.wrapping_add(8);
+                                            }
+                                            DROPBITS__2!(here.bits, hold, bits);
+                                            len = 0;
+                                            copy = 3u32.wrapping_add(BITS!(3i32, hold));
+                                            DROPBITS!(3i32, hold, bits);
+                                        } else {
+                                            while bits < (((here.bits as i32) + 7) as u32) {
+                                                if have == 0 {
+                                                    break '__slate_break_0;
                                                 }
-                                                DROPBITS!(2i32, hold, bits);
+                                                have = have.wrapping_sub(1);
+                                                let __v57: *mut u8 = next;
+                                                next = unsafe { __v57.add(1) };
+                                                hold = hold
+                                                    .wrapping_add((unsafe { *__v57 as c_ulong }) << bits);
+                                                bits = bits.wrapping_add(8);
+                                            }
+                                            DROPBITS__2!(here.bits, hold, bits);
+                                            len = 0;
+                                            copy = 11u32.wrapping_add(BITS!(7i32, hold));
+                                            DROPBITS!(7i32, hold, bits);
+                                        }
+                                    }
+                                    if unsafe {
+                                        (*state).have.wrapping_add(copy)
+                                            > (*state).nlen.wrapping_add((*state).ndist)
+                                    } {
+                                        unsafe {
+                                            (*strm).msg = c"invalid bit length repeat".as_ptr()
+                                                as *mut c_char;
+                                            (*state).mode = BAD;
+                                        }
+                                        break;
+                                    }
+                                    loop {
+                                        let __v61: u32 = copy;
+                                        copy = __v61.wrapping_sub(1);
+                                        if __v61 == 0 {
+                                            break;
+                                        }
+                                        let __v59: *mut inflate_state = state;
+                                        let __v60: u32 = unsafe { (*__v59).have };
+                                        unsafe {
+                                            (*__v59).have = __v60.wrapping_add(1);
+                                            *(*state).lens.as_mut_ptr().add(__v60 as usize) = len
+                                                as u16;
+                                        }
+                                    }
+                                }
+                            }
+                            // handle error breaks in while
+                            if (unsafe { (*state).mode }) == BAD {
+                                break;
+                            }
+                            // check for end-of-block code (better have one)
+                            if (unsafe { *(*state).lens.as_mut_ptr().add(256) as i32 })
+                                == 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid code -- missing end-of-block"
+                                        .as_ptr() as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            // build code tables -- note: do not change the lenbits or distbits
+                            // values here (9 and 6) without reading the comments in inftrees.h
+                            // concerning the ENOUGH constants, which depend on those values
+                            unsafe {
+                                (*state).next = (*state).codes.as_mut_ptr();
+                                (*state).lencode = (*state).next
+                                    as *const __SlateRecord_inftrees_h_24;
+                                (*state).lenbits = 9;
+                            }
+                            ret = unsafe {
+                                inflate_table(
+                                    LENS,
+                                    (*state).lens.as_mut_ptr(),
+                                    (*state).nlen,
+                                    core::ptr::addr_of_mut!((*state).next),
+                                    core::ptr::addr_of_mut!((*state).lenbits),
+                                    (*state).work.as_mut_ptr(),
+                                )
+                            };
+                            if ret != 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid literal/lengths set".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            unsafe {
+                                (*state).distcode = (*state).next
+                                    as *const __SlateRecord_inftrees_h_24;
+                                (*state).distbits = 6;
+                            }
+                            ret = unsafe {
+                                inflate_table(
+                                    DISTS,
+                                    (*state).lens.as_mut_ptr().add((*state).nlen as usize),
+                                    (*state).ndist,
+                                    core::ptr::addr_of_mut!((*state).next),
+                                    core::ptr::addr_of_mut!((*state).distbits),
+                                    (*state).work.as_mut_ptr(),
+                                )
+                            };
+                            if ret != 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid distances set".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            #[cfg(feature = "zlib-debug")]
+                            {
+                                Tracev!(
+                                    slate_support::stderr(),
+                                    c"inflate:       codes ok\n".as_ptr() as *mut c_char
+                                );
+                            }
+                            unsafe {
+                                (*state).mode = LEN_;
+                            }
+                            if flush == 6 {
+                                break '__slate_break_0;
+                            }
+                            // fallthrough
+                            __t0 = 19;
+                            continue;
+                        }
+                        19 => {
+                            unsafe {
+                                (*state).mode = LEN;
+                            }
+                            // fallthrough
+                            __t0 = 20;
+                            continue;
+                        }
+                        20 => {
+                            if have >= 6 && left >= 258 {
+                                RESTORE!(strm, put, left, next, have, state, hold, bits);
+                                unsafe { inflate_fast(strm, out) };
+                                LOAD!(put, strm, left, next, have, hold, state, bits);
+                                if (unsafe { (*state).mode }) == TYPE {
+                                    unsafe {
+                                        (*state).back = -1;
+                                    }
+                                }
+                                break;
+                            }
+                            unsafe {
+                                (*state).back = 0;
+                            }
+                            loop {
+                                here = unsafe {
+                                    *(*state).lencode
+                                        .add(BITS!((*state).lenbits, hold) as usize)
+                                };
+                                if (here.bits as u32) <= bits {
+                                    break;
+                                }
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v64: *mut u8 = next;
+                                next = unsafe { __v64.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v64 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            if here.op != 0 && (here.op as i32) & 0xf0 == 0 {
+                                last = here;
+                                loop {
+                                    here = unsafe {
+                                        *(*state).lencode
+                                            .add(
+                                                ((last.val as i32) as u32)
+                                                    .wrapping_add(
+                                                        BITS!((last.bits as i32) + (last.op as i32), hold)
+                                                            >> (last.bits as i32),
+                                                    ) as usize,
+                                            )
+                                    };
+                                    if (((last.bits as i32) + (here.bits as i32)) as u32)
+                                        <= bits {
+                                        break;
+                                    }
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v66: *mut u8 = next;
+                                    next = unsafe { __v66.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v66 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                DROPBITS__2!(last.bits, hold, bits);
+                                unsafe {
+                                    (*state).back += last.bits as i32;
+                                }
+                            }
+                            DROPBITS__2!(here.bits, hold, bits);
+                            unsafe {
+                                (*state).back += here.bits as i32;
+                                (*state).length = here.val as u32;
+                            }
+                            if (here.op as i32) == 0 {
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracevv!(
+                                        slate_support::stderr(),
+                                        if (here.val as i32) >= 0x20 && (here.val as i32) < 0x7f {
+                                            c"inflate:         literal '%c'\n".as_ptr() as *mut c_char
+                                        } else {
+                                            c"inflate:         literal 0x%02x\n".as_ptr() as *mut c_char
+                                        },
+                                        here.val as i32
+                                    );
+                                }
+                                unsafe {
+                                    (*state).mode = LIT;
+                                }
+                                break;
+                            }
+                            if (here.op as i32) & 32 != 0 {
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracevv!(
+                                        slate_support::stderr(),
+                                        c"inflate:         end of block\n".as_ptr() as *mut c_char
+                                    );
+                                }
+                                unsafe {
+                                    (*state).back = -1;
+                                    (*state).mode = TYPE;
+                                }
+                                break;
+                            }
+                            if (here.op as i32) & 64 != 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid literal/length code".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            unsafe {
+                                (*state).extra = (here.op as u32) & 15;
+                                (*state).mode = LENEXT;
+                            }
+                            // fallthrough
+                            __t0 = 21;
+                            continue;
+                        }
+                        21 => {
+                            if (unsafe { (*state).extra }) != 0 {
+                                while bits < unsafe { (*state).extra } {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v67: *mut u8 = next;
+                                    next = unsafe { __v67.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v67 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                unsafe {
+                                    (*state).length = (*state).length
+                                        .wrapping_add(BITS!((*state).extra, hold));
+                                    DROPBITS!((*state).extra, hold, bits);
+                                    (*state).back = ((*state).back as u32)
+                                        .wrapping_add((*state).extra) as i32;
+                                }
+                            }
+                            unsafe {
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracevv!(
+                                        slate_support::stderr(),
+                                        c"inflate:         length %u\n".as_ptr() as *mut c_char,
+                                        (*state).length
+                                    );
+                                }
+                                (*state).was = (*state).length;
+                                (*state).mode = DIST;
+                            }
+                            // fallthrough
+                            __t0 = 22;
+                            continue;
+                        }
+                        22 => {
+                            loop {
+                                here = unsafe {
+                                    *(*state).distcode
+                                        .add(BITS!((*state).distbits, hold) as usize)
+                                };
+                                if (here.bits as u32) <= bits {
+                                    break;
+                                }
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v70: *mut u8 = next;
+                                next = unsafe { __v70.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v70 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            if (here.op as i32) & 0xf0 == 0 {
+                                last = here;
+                                loop {
+                                    here = unsafe {
+                                        *(*state).distcode
+                                            .add(
+                                                ((last.val as i32) as u32)
+                                                    .wrapping_add(
+                                                        BITS!((last.bits as i32) + (last.op as i32), hold)
+                                                            >> (last.bits as i32),
+                                                    ) as usize,
+                                            )
+                                    };
+                                    if (((last.bits as i32) + (here.bits as i32)) as u32)
+                                        <= bits {
+                                        break;
+                                    }
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v72: *mut u8 = next;
+                                    next = unsafe { __v72.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v72 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                DROPBITS__2!(last.bits, hold, bits);
+                                unsafe {
+                                    (*state).back += last.bits as i32;
+                                }
+                            }
+                            DROPBITS__2!(here.bits, hold, bits);
+                            unsafe {
+                                (*state).back += here.bits as i32;
+                            }
+                            if (here.op as i32) & 64 != 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid distance code".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            unsafe {
+                                (*state).offset = here.val as u32;
+                                (*state).extra = (here.op as u32) & 15;
+                                (*state).mode = DISTEXT;
+                            }
+                            // fallthrough
+                            __t0 = 23;
+                            continue;
+                        }
+                        23 => {
+                            if (unsafe { (*state).extra }) != 0 {
+                                while bits < unsafe { (*state).extra } {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v73: *mut u8 = next;
+                                    next = unsafe { __v73.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v73 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                unsafe {
+                                    (*state).offset = (*state).offset
+                                        .wrapping_add(BITS!((*state).extra, hold));
+                                    DROPBITS!((*state).extra, hold, bits);
+                                    (*state).back = ((*state).back as u32)
+                                        .wrapping_add((*state).extra) as i32;
+                                }
+                            }
+                            #[cfg(feature = "inflate-strict")]
+                            {
+                                if unsafe { (*state).offset > (*state).dmax } {
+                                    unsafe {
+                                        (*strm).msg = c"invalid distance too far back".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                            }
+                            unsafe {
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracevv!(
+                                        slate_support::stderr(),
+                                        c"inflate:         distance %u\n".as_ptr() as *mut c_char,
+                                        (*state).offset
+                                    );
+                                }
+                                (*state).mode = MATCH;
+                            }
+                            // fallthrough
+                            __t0 = 24;
+                            continue;
+                        }
+                        24 => {
+                            if left == 0 {
+                                break '__slate_break_0;
+                            }
+                            copy = out.wrapping_sub(left);
+                            if (unsafe { (*state).offset }) > copy {
+                                // copy from window
+                                copy = unsafe { (*state).offset.wrapping_sub(copy) };
+                                if copy > unsafe { (*state).whave } {
+                                    if (unsafe { (*state).sane }) != 0 {
+                                        unsafe {
+                                            (*strm).msg = c"invalid distance too far back".as_ptr()
+                                                as *mut c_char;
+                                            (*state).mode = BAD;
+                                        }
+                                        #[cfg(not(feature = "inflate-allow-invalid"))]
+                                        {
+                                            break;
+                                        }
+                                    } else {
+                                        #[cfg(all(feature = "inflate-allow-invalid", feature = "zlib-debug"))]
+                                        {
+                                            Trace!(
+                                                slate_support::stderr(),
+                                                c"inflate.c too far\n".as_ptr() as *mut c_char
+                                            );
+                                        }
+                                        #[cfg(feature = "inflate-allow-invalid")]
+                                        {
+                                            copy = copy.wrapping_sub(unsafe { (*state).whave });
+                                            if copy > unsafe { (*state).length } {
+                                                copy = unsafe { (*state).length };
+                                            }
+                                            if copy > left {
+                                                copy = left;
+                                            }
+                                            left = left.wrapping_sub(copy);
+                                            unsafe {
+                                                (*state).length = (*state).length.wrapping_sub(copy);
+                                            }
+                                            loop {
+                                                let __v75: *mut u8 = put;
+                                                put = unsafe { __v75.add(1) };
+                                                unsafe {
+                                                    *__v75 = 0;
+                                                }
+                                                let __v77: u32 = copy.wrapping_sub(1);
+                                                copy = __v77;
+                                                if __v77 == 0 {
+                                                    break;
+                                                }
+                                            }
+                                            if (unsafe { (*state).length }) == 0 {
+                                                unsafe {
+                                                    (*state).mode = LEN;
+                                                }
                                             }
                                         }
                                     }
-                                    return -2;
+                                    #[cfg(feature = "inflate-allow-invalid")]
+                                    {
+                                        break;
+                                    }
                                 }
-                                ret = -3;
-                                break '__join_7;
+                                if copy > unsafe { (*state).wnext } {
+                                    copy = copy.wrapping_sub(unsafe { (*state).wnext });
+                                    from = unsafe {
+                                        (*state).window
+                                            .add((*state).wsize.wrapping_sub(copy) as usize)
+                                    };
+                                } else {
+                                    from = unsafe {
+                                        (*state).window
+                                            .add((*state).wnext.wrapping_sub(copy) as usize)
+                                    };
+                                }
+                                if copy > unsafe { (*state).length } {
+                                    copy = unsafe { (*state).length };
+                                }
+                            } else {
+                                // copy from output
+                                from = unsafe { put.sub((*state).offset as usize) };
+                                copy = unsafe { (*state).length };
+                            }
+                            if copy > left {
+                                copy = left;
+                            }
+                            left = left.wrapping_sub(copy);
+                            unsafe {
+                                (*state).length = (*state).length.wrapping_sub(copy);
+                            }
+                            loop {
+                                let __v78: *mut u8 = from;
+                                from = unsafe { __v78.add(1) };
+                                let __v79: *mut u8 = put;
+                                put = unsafe { __v79.add(1) };
+                                unsafe {
+                                    *__v79 = *__v78;
+                                }
+                                let __v81: u32 = copy.wrapping_sub(1);
+                                copy = __v81;
+                                if __v81 == 0 {
+                                    break;
+                                }
+                            }
+                            if (unsafe { (*state).length }) == 0 {
+                                unsafe {
+                                    (*state).mode = LEN;
+                                }
+                            }
+                            break;
+                        }
+                        25 => {
+                            if left == 0 {
+                                break '__slate_break_0;
+                            }
+                            let __v82: *mut u8 = put;
+                            put = unsafe { __v82.add(1) };
+                            unsafe {
+                                *__v82 = (*state).length as u8;
+                            }
+                            left = left.wrapping_sub(1);
+                            unsafe {
+                                (*state).mode = LEN;
+                            }
+                            break;
+                        }
+                        26 => {
+                            if (unsafe { (*state).wrap }) != 0 {
+                                while bits < (32i32 as u32) {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v83: *mut u8 = next;
+                                    next = unsafe { __v83.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v83 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                out = out.wrapping_sub(left);
+                                unsafe {
+                                    (*strm).total_out = (*strm).total_out
+                                        .wrapping_add(out as c_ulong);
+                                    (*state).total = (*state).total
+                                        .wrapping_add(out as c_ulong);
+                                }
+                                if (unsafe { (*state).wrap }) & 4 != 0 && out != 0 {
+                                    let __v85: c_ulong = unsafe {
+                                        UPDATE_CHECK!(
+                                            (*state).check,
+                                            put.sub(out as usize),
+                                            out,
+                                            state
+                                        ) as c_ulong
+                                    };
+                                    unsafe {
+                                        (*state).check = __v85;
+                                        (*strm).adler = __v85;
+                                    }
+                                }
+                                out = left;
+                                if (unsafe { (*state).wrap }) & 4 != 0
+                                    && (if (unsafe { (*state).flags }) != 0 {
+                                        hold
+                                    } else {
+                                        ZSWAP32!(hold)
+                                    }) != unsafe { (*state).check } {
+                                    unsafe {
+                                        (*strm).msg = c"incorrect data check".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                                INITBITS!(hold, bits);
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracev!(
+                                        slate_support::stderr(),
+                                        c"inflate:   check matches trailer\n".as_ptr()
+                                            as *mut c_char
+                                    );
+                                }
+                            }
+                            unsafe {
+                                (*state).mode = LENGTH;
+                            }
+                            // fallthrough
+                            __t0 = 27;
+                            continue;
+                        }
+                        27 => {
+                            if (unsafe { (*state).wrap }) != 0
+                                && (unsafe { (*state).flags }) != 0 {
+                                while bits < (32i32 as u32) {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v87: *mut u8 = next;
+                                    next = unsafe { __v87.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v87 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                if (unsafe { (*state).wrap }) & 4 != 0
+                                    && hold != (unsafe { (*state).total }) & 0xffffffff {
+                                    unsafe {
+                                        (*strm).msg = c"incorrect length check".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                                INITBITS!(hold, bits);
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracev!(
+                                        slate_support::stderr(),
+                                        c"inflate:   length matches trailer\n".as_ptr()
+                                            as *mut c_char
+                                    );
+                                }
+                            }
+                            unsafe {
+                                (*state).mode = DONE;
+                            }
+                            // fallthrough
+                            __t0 = 28;
+                            continue;
+                        }
+                        28 => {
+                            ret = 1;
+                            break '__slate_break_0;
+                        }
+                        29 => {
+                            ret = -3;
+                            break '__slate_break_0;
+                        }
+                        30 => {
+                            return -4;
+                        }
+                        31 => {
+                            return -2; // fallthrough
+                        }
+                        _ => {
+                            break;
+                        }
+                    }
+                }
+                #[cfg(feature = "no-gzip")]
+                {
+                    match __t1 {
+                        0 => {
+                            if (unsafe { (*state).wrap }) == 0 {
+                                unsafe {
+                                    (*state).mode = TYPEDO;
+                                }
+                            } else {
+                                while bits < (16i32 as u32) {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v2: *mut u8 = next;
+                                    next = unsafe { __v2.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v2 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                if ((BITS!(8i32, hold) << 8i32) as c_ulong)
+                                    .wrapping_add(hold >> 8i32) % 31 != 0 {
+                                    unsafe {
+                                        (*strm).msg = c"incorrect header check".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                                if BITS!(4i32, hold) != 8 {
+                                    unsafe {
+                                        (*strm).msg = c"unknown compression method".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                                DROPBITS!(4i32, hold, bits);
+                                len = BITS!(4i32, hold).wrapping_add(8);
+                                if (unsafe { (*state).wbits }) == 0 {
+                                    unsafe {
+                                        (*state).wbits = len;
+                                    }
+                                }
+                                if len > 15 || len > unsafe { (*state).wbits } {
+                                    unsafe {
+                                        (*strm).msg = c"invalid window size".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                                unsafe {
+                                    (*state).dmax = 1u32 << len;
+                                    (*state).flags = 0;
+                                } // indicate zlib header
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracev!(
+                                        slate_support::stderr(),
+                                        c"inflate:   zlib header ok\n".as_ptr() as *mut c_char
+                                    );
+                                }
+                                let __v3: c_ulong = unsafe {
+                                    adler32(0 as c_ulong, core::ptr::null::<u8>(), 0u32)
+                                };
+                                unsafe {
+                                    (*state).check = __v3;
+                                    (*strm).adler = __v3;
+                                    (*state).mode = (if hold & 0x200 != 0 {
+                                        DICTID as i32
+                                    } else {
+                                        TYPE as i32
+                                    }) as u32;
+                                }
+                                INITBITS!(hold, bits);
+                            }
+                            break;
+                        }
+                        1 => {
+                            while bits < (32i32 as u32) {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v6: *mut u8 = next;
+                                next = unsafe { __v6.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v6 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            let __v8: c_ulong = ZSWAP32!(hold);
+                            unsafe {
+                                (*state).check = __v8;
+                                (*strm).adler = __v8;
                             }
                             INITBITS!(hold, bits);
-                            #[cfg(all(not(feature = "no-gzip"), feature = "zlib-debug"))]
-                            {
-                                Tracev!(
-                                    slate_support::stderr(),
-                                    c"inflate:   length matches trailer\n".as_ptr() as *mut c_char
-                                );
+                            unsafe {
+                                (*state).mode = DICT;
                             }
-                            #[cfg(all(feature = "no-gzip", feature = "zlib-debug"))]
-                            {
-                                Tracev!(
-                                    slate_support::stderr(),
-                                    c"inflate:   check matches trailer\n".as_ptr() as *mut c_char
-                                );
-                            }
+                            // fallthrough
+                            __t1 = 2;
+                            continue;
                         }
-                        (*state).mode = 16208;
-                        // fallthrough
+                        2 => {
+                            if (unsafe { (*state).havedict }) == 0 {
+                                RESTORE!(strm, put, left, next, have, state, hold, bits);
+                                return 2;
+                            }
+                            let __v10: c_ulong = unsafe {
+                                adler32(0 as c_ulong, core::ptr::null::<u8>(), 0u32)
+                            };
+                            unsafe {
+                                (*state).check = __v10;
+                                (*strm).adler = __v10;
+                                (*state).mode = TYPE;
+                            }
+                            // fallthrough
+                            __t1 = 3;
+                            continue;
+                        }
+                        3 => {
+                            if flush == 5 || flush == 6 {
+                                break '__slate_break_0;
+                            }
+                            // fallthrough
+                            __t1 = 4;
+                            continue;
+                        }
+                        4 => {
+                            if (unsafe { (*state).last }) != 0 {
+                                BYTEBITS!(hold, bits);
+                                unsafe {
+                                    (*state).mode = CHECK;
+                                }
+                                break;
+                            }
+                            while bits < (3i32 as u32) {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v12: *mut u8 = next;
+                                next = unsafe { __v12.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v12 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            unsafe {
+                                (*state).last = BITS!(1i32, hold) as i32;
+                            }
+                            DROPBITS!(1i32, hold, bits);
+                            match BITS!(2i32, hold) {
+                                0 => {
+                                    #[cfg(feature = "zlib-debug")]
+                                    {
+                                        Tracev!(
+                                            slate_support::stderr(),
+                                            c"inflate:     stored block%s\n".as_ptr() as *mut c_char,
+                                            if (unsafe { (*state).last }) != 0 {
+                                                c" (last)".as_ptr() as *mut c_char
+                                            } else {
+                                                c"".as_ptr() as *mut c_char
+                                            }
+                                        );
+                                    } // stored block
+                                    unsafe {
+                                        (*state).mode = STORED;
+                                    }
+                                }
+                                1 => {
+                                    unsafe { inflate_fixed(state) }; // fixed block
+                                    #[cfg(feature = "zlib-debug")]
+                                    {
+                                        Tracev!(
+                                            slate_support::stderr(),
+                                            c"inflate:     fixed codes block%s\n".as_ptr()
+                                                as *mut c_char,
+                                            if (unsafe { (*state).last }) != 0 {
+                                                c" (last)".as_ptr() as *mut c_char
+                                            } else {
+                                                c"".as_ptr() as *mut c_char
+                                            }
+                                        );
+                                    }
+                                    unsafe {
+                                        (*state).mode = LEN_;
+                                    } // decode codes
+                                    if flush == 6 {
+                                        DROPBITS!(2i32, hold, bits);
+                                        break '__slate_break_0;
+                                    }
+                                }
+                                2 => {
+                                    #[cfg(feature = "zlib-debug")]
+                                    {
+                                        Tracev!(
+                                            slate_support::stderr(),
+                                            c"inflate:     dynamic codes block%s\n".as_ptr()
+                                                as *mut c_char,
+                                            if (unsafe { (*state).last }) != 0 {
+                                                c" (last)".as_ptr() as *mut c_char
+                                            } else {
+                                                c"".as_ptr() as *mut c_char
+                                            }
+                                        );
+                                    } // dynamic block
+                                    unsafe {
+                                        (*state).mode = TABLE;
+                                    }
+                                }
+                                _ => {
+                                    unsafe {
+                                        (*strm).msg = c"invalid block type".as_ptr() as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                }
+                            }
+                            DROPBITS!(2i32, hold, bits);
+                            break;
+                        }
+                        5 => {
+                            BYTEBITS!(hold, bits); // go to byte boundary
+                            while bits < (32i32 as u32) {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v19: *mut u8 = next;
+                                next = unsafe { __v19.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v19 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            if hold & 0xffff != hold >> 16i32 ^ 0xffff {
+                                unsafe {
+                                    (*strm).msg = c"invalid stored block lengths".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            unsafe {
+                                (*state).length = (hold as u32) & 0xffff;
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracev!(
+                                        slate_support::stderr(),
+                                        c"inflate:       stored length %u\n".as_ptr()
+                                            as *mut c_char,
+                                        (*state).length
+                                    );
+                                }
+                            }
+                            INITBITS!(hold, bits);
+                            unsafe {
+                                (*state).mode = COPY_;
+                            }
+                            if flush == 6 {
+                                break '__slate_break_0;
+                            }
+                            // fallthrough
+                            __t1 = 6;
+                            continue;
+                        }
+                        6 => {
+                            unsafe {
+                                (*state).mode = COPY;
+                            }
+                            // fallthrough
+                            __t1 = 7;
+                            continue;
+                        }
+                        7 => {
+                            copy = unsafe { (*state).length };
+                            if copy != 0 {
+                                if copy > have {
+                                    copy = have;
+                                }
+                                if copy > left {
+                                    copy = left;
+                                }
+                                if copy == 0 {
+                                    break '__slate_break_0;
+                                }
+                                #[cfg(any(unix, not(target_arch = "arm")))]
+                                {
+                                    unsafe {
+                                        core::ptr::copy_nonoverlapping(
+                                            ((next as *const ()) as *const core::ffi::c_void)
+                                                as *const u8,
+                                            ((put as *mut ()) as *mut core::ffi::c_void) as *mut u8,
+                                            ((copy as size_t) as usize) as usize,
+                                        )
+                                    };
+                                }
+                                #[cfg(all(target_arch = "arm", windows))]
+                                {
+                                    unsafe {
+                                        core::ptr::copy_nonoverlapping(
+                                            (next as *const ()) as *const u8,
+                                            (put as *mut ()) as *mut u8,
+                                            (copy as size_t) as usize,
+                                        )
+                                    };
+                                }
+                                have = have.wrapping_sub(copy);
+                                next = unsafe { next.add(copy as usize) };
+                                left = left.wrapping_sub(copy);
+                                put = unsafe { put.add(copy as usize) };
+                                unsafe {
+                                    (*state).length = (*state).length.wrapping_sub(copy);
+                                }
+                            } else {
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracev!(
+                                        slate_support::stderr(),
+                                        c"inflate:       stored end\n".as_ptr() as *mut c_char
+                                    );
+                                }
+                                unsafe {
+                                    (*state).mode = TYPE;
+                                }
+                            }
+                            break;
+                        }
+                        8 => {
+                            while bits < (14i32 as u32) {
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v24: *mut u8 = next;
+                                next = unsafe { __v24.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v24 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            unsafe {
+                                (*state).nlen = BITS!(5i32, hold).wrapping_add(257);
+                            }
+                            DROPBITS!(5i32, hold, bits);
+                            unsafe {
+                                (*state).ndist = BITS!(5i32, hold).wrapping_add(1);
+                            }
+                            DROPBITS!(5i32, hold, bits);
+                            unsafe {
+                                (*state).ncode = BITS!(4i32, hold).wrapping_add(4);
+                            }
+                            DROPBITS!(4i32, hold, bits);
+                            #[cfg(not(feature = "pkzip-bug"))]
+                            {
+                                if (unsafe { (*state).nlen }) > 286
+                                    || (unsafe { (*state).ndist }) > 30 {
+                                    unsafe {
+                                        (*strm).msg = c"too many length or distance symbols"
+                                            .as_ptr() as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                            }
+                            #[cfg(feature = "zlib-debug")]
+                            {
+                                Tracev!(
+                                    slate_support::stderr(),
+                                    c"inflate:       table sizes ok\n".as_ptr() as *mut c_char
+                                );
+                            }
+                            unsafe {
+                                (*state).have = 0;
+                                (*state).mode = LENLENS;
+                            }
+                            // fallthrough
+                            __t1 = 9;
+                            continue;
+                        }
+                        9 => {
+                            while unsafe { (*state).have < (*state).ncode } {
+                                while bits < (3i32 as u32) {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v26: *mut u8 = next;
+                                    next = unsafe { __v26.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v26 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                let __v29: *mut inflate_state = state;
+                                let __v33: u32 = unsafe { (*__v29).have };
+                                unsafe {
+                                    (*__v29).have = __v33.wrapping_add(1);
+                                    *(*state).lens
+                                        .as_mut_ptr()
+                                        .offset((order.0[__v33 as usize] as i32) as isize) = BITS!(
+                                        3i32,
+                                        hold
+                                    ) as u16;
+                                }
+                                DROPBITS!(3i32, hold, bits);
+                            }
+                            while (unsafe { (*state).have }) < 19 {
+                                let __v34: *mut inflate_state = state;
+                                let __v36: u32 = unsafe { (*__v34).have };
+                                unsafe {
+                                    (*__v34).have = __v36.wrapping_add(1);
+                                    *(*state).lens
+                                        .as_mut_ptr()
+                                        .offset((order.0[__v36 as usize] as i32) as isize) = 0;
+                                }
+                            }
+                            unsafe {
+                                (*state).next = (*state).codes.as_mut_ptr();
+                            }
+                            let __v38: *const __SlateRecord_inftrees_h_24 = unsafe {
+                                (*state).next as *const __SlateRecord_inftrees_h_24
+                            };
+                            unsafe {
+                                (*state).distcode = __v38;
+                                (*state).lencode = __v38;
+                                (*state).lenbits = 7;
+                            }
+                            ret = unsafe {
+                                inflate_table(
+                                    CODES,
+                                    (*state).lens.as_mut_ptr(),
+                                    19u32,
+                                    core::ptr::addr_of_mut!((*state).next),
+                                    core::ptr::addr_of_mut!((*state).lenbits),
+                                    (*state).work.as_mut_ptr(),
+                                )
+                            };
+                            if ret != 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid code lengths set".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            #[cfg(feature = "zlib-debug")]
+                            {
+                                Tracev!(
+                                    slate_support::stderr(),
+                                    c"inflate:       code lengths ok\n".as_ptr() as *mut c_char
+                                );
+                            }
+                            unsafe {
+                                (*state).have = 0;
+                                (*state).mode = CODELENS;
+                            }
+                            // fallthrough
+                            __t1 = 10;
+                            continue;
+                        }
+                        10 => {
+                            while unsafe {
+                                (*state).have < (*state).nlen.wrapping_add((*state).ndist)
+                            } {
+                                loop {
+                                    here = unsafe {
+                                        *(*state).lencode
+                                            .add(BITS!((*state).lenbits, hold) as usize)
+                                    };
+                                    if (here.bits as u32) <= bits {
+                                        break;
+                                    }
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v40: *mut u8 = next;
+                                    next = unsafe { __v40.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v40 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                if (here.val as i32) < 16 {
+                                    DROPBITS__2!(here.bits, hold, bits);
+                                    let __v43: *mut inflate_state = state;
+                                    let __v46: u32 = unsafe { (*__v43).have };
+                                    unsafe {
+                                        (*__v43).have = __v46.wrapping_add(1);
+                                        *(*state).lens.as_mut_ptr().add(__v46 as usize) = here.val;
+                                    }
+                                } else {
+                                    if (here.val as i32) == 16 {
+                                        while bits < (((here.bits as i32) + 2) as u32) {
+                                            if have == 0 {
+                                                break '__slate_break_0;
+                                            }
+                                            have = have.wrapping_sub(1);
+                                            let __v48: *mut u8 = next;
+                                            next = unsafe { __v48.add(1) };
+                                            hold = hold
+                                                .wrapping_add((unsafe { *__v48 as c_ulong }) << bits);
+                                            bits = bits.wrapping_add(8);
+                                        }
+                                        DROPBITS__2!(here.bits, hold, bits);
+                                        if (unsafe { (*state).have }) == 0 {
+                                            unsafe {
+                                                (*strm).msg = c"invalid bit length repeat".as_ptr()
+                                                    as *mut c_char;
+                                                (*state).mode = BAD;
+                                            }
+                                            break;
+                                        }
+                                        len = unsafe {
+                                            *(*state).lens
+                                                .as_mut_ptr()
+                                                .add((*state).have.wrapping_sub(1) as usize) as u32
+                                        };
+                                        copy = 3u32.wrapping_add(BITS!(2i32, hold));
+                                        DROPBITS!(2i32, hold, bits);
+                                    } else {
+                                        if (here.val as i32) == 17 {
+                                            while bits < (((here.bits as i32) + 3) as u32) {
+                                                if have == 0 {
+                                                    break '__slate_break_0;
+                                                }
+                                                have = have.wrapping_sub(1);
+                                                let __v53: *mut u8 = next;
+                                                next = unsafe { __v53.add(1) };
+                                                hold = hold
+                                                    .wrapping_add((unsafe { *__v53 as c_ulong }) << bits);
+                                                bits = bits.wrapping_add(8);
+                                            }
+                                            DROPBITS__2!(here.bits, hold, bits);
+                                            len = 0;
+                                            copy = 3u32.wrapping_add(BITS!(3i32, hold));
+                                            DROPBITS!(3i32, hold, bits);
+                                        } else {
+                                            while bits < (((here.bits as i32) + 7) as u32) {
+                                                if have == 0 {
+                                                    break '__slate_break_0;
+                                                }
+                                                have = have.wrapping_sub(1);
+                                                let __v54: *mut u8 = next;
+                                                next = unsafe { __v54.add(1) };
+                                                hold = hold
+                                                    .wrapping_add((unsafe { *__v54 as c_ulong }) << bits);
+                                                bits = bits.wrapping_add(8);
+                                            }
+                                            DROPBITS__2!(here.bits, hold, bits);
+                                            len = 0;
+                                            copy = 11u32.wrapping_add(BITS!(7i32, hold));
+                                            DROPBITS!(7i32, hold, bits);
+                                        }
+                                    }
+                                    if unsafe {
+                                        (*state).have.wrapping_add(copy)
+                                            > (*state).nlen.wrapping_add((*state).ndist)
+                                    } {
+                                        unsafe {
+                                            (*strm).msg = c"invalid bit length repeat".as_ptr()
+                                                as *mut c_char;
+                                            (*state).mode = BAD;
+                                        }
+                                        break;
+                                    }
+                                    loop {
+                                        let __v56: u32 = copy;
+                                        copy = __v56.wrapping_sub(1);
+                                        if __v56 == 0 {
+                                            break;
+                                        }
+                                        let __v58: *mut inflate_state = state;
+                                        let __v62: u32 = unsafe { (*__v58).have };
+                                        unsafe {
+                                            (*__v58).have = __v62.wrapping_add(1);
+                                            *(*state).lens.as_mut_ptr().add(__v62 as usize) = len
+                                                as u16;
+                                        }
+                                    }
+                                }
+                            }
+                            // handle error breaks in while
+                            if (unsafe { (*state).mode }) == BAD {
+                                break;
+                            }
+                            // check for end-of-block code (better have one)
+                            if (unsafe { *(*state).lens.as_mut_ptr().add(256) as i32 })
+                                == 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid code -- missing end-of-block"
+                                        .as_ptr() as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            // build code tables -- note: do not change the lenbits or distbits
+                            // values here (9 and 6) without reading the comments in inftrees.h
+                            // concerning the ENOUGH constants, which depend on those values
+                            unsafe {
+                                (*state).next = (*state).codes.as_mut_ptr();
+                                (*state).lencode = (*state).next
+                                    as *const __SlateRecord_inftrees_h_24;
+                                (*state).lenbits = 9;
+                            }
+                            ret = unsafe {
+                                inflate_table(
+                                    LENS,
+                                    (*state).lens.as_mut_ptr(),
+                                    (*state).nlen,
+                                    core::ptr::addr_of_mut!((*state).next),
+                                    core::ptr::addr_of_mut!((*state).lenbits),
+                                    (*state).work.as_mut_ptr(),
+                                )
+                            };
+                            if ret != 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid literal/lengths set".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            unsafe {
+                                (*state).distcode = (*state).next
+                                    as *const __SlateRecord_inftrees_h_24;
+                                (*state).distbits = 6;
+                            }
+                            ret = unsafe {
+                                inflate_table(
+                                    DISTS,
+                                    (*state).lens.as_mut_ptr().add((*state).nlen as usize),
+                                    (*state).ndist,
+                                    core::ptr::addr_of_mut!((*state).next),
+                                    core::ptr::addr_of_mut!((*state).distbits),
+                                    (*state).work.as_mut_ptr(),
+                                )
+                            };
+                            if ret != 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid distances set".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            #[cfg(feature = "zlib-debug")]
+                            {
+                                Tracev!(
+                                    slate_support::stderr(),
+                                    c"inflate:       codes ok\n".as_ptr() as *mut c_char
+                                );
+                            }
+                            unsafe {
+                                (*state).mode = LEN_;
+                            }
+                            if flush == 6 {
+                                break '__slate_break_0;
+                            }
+                            // fallthrough
+                            __t1 = 11;
+                            continue;
+                        }
+                        11 => {
+                            unsafe {
+                                (*state).mode = LEN;
+                            }
+                            // fallthrough
+                            __t1 = 12;
+                            continue;
+                        }
+                        12 => {
+                            if have >= 6 && left >= 258 {
+                                RESTORE!(strm, put, left, next, have, state, hold, bits);
+                                unsafe { inflate_fast(strm, out) };
+                                LOAD!(put, strm, left, next, have, hold, state, bits);
+                                if (unsafe { (*state).mode }) == TYPE {
+                                    unsafe {
+                                        (*state).back = -1;
+                                    }
+                                }
+                                break;
+                            }
+                            unsafe {
+                                (*state).back = 0;
+                            }
+                            loop {
+                                here = unsafe {
+                                    *(*state).lencode
+                                        .add(BITS!((*state).lenbits, hold) as usize)
+                                };
+                                if (here.bits as u32) <= bits {
+                                    break;
+                                }
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v63: *mut u8 = next;
+                                next = unsafe { __v63.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v63 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            if here.op != 0 && (here.op as i32) & 0xf0 == 0 {
+                                last = here;
+                                loop {
+                                    here = unsafe {
+                                        *(*state).lencode
+                                            .add(
+                                                ((last.val as i32) as u32)
+                                                    .wrapping_add(
+                                                        BITS!((last.bits as i32) + (last.op as i32), hold)
+                                                            >> (last.bits as i32),
+                                                    ) as usize,
+                                            )
+                                    };
+                                    if (((last.bits as i32) + (here.bits as i32)) as u32)
+                                        <= bits {
+                                        break;
+                                    }
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v65: *mut u8 = next;
+                                    next = unsafe { __v65.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v65 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                DROPBITS__2!(last.bits, hold, bits);
+                                unsafe {
+                                    (*state).back += last.bits as i32;
+                                }
+                            }
+                            DROPBITS__2!(here.bits, hold, bits);
+                            unsafe {
+                                (*state).back += here.bits as i32;
+                                (*state).length = here.val as u32;
+                            }
+                            if (here.op as i32) == 0 {
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracevv!(
+                                        slate_support::stderr(),
+                                        if (here.val as i32) >= 0x20 && (here.val as i32) < 0x7f {
+                                            c"inflate:         literal '%c'\n".as_ptr() as *mut c_char
+                                        } else {
+                                            c"inflate:         literal 0x%02x\n".as_ptr() as *mut c_char
+                                        },
+                                        here.val as i32
+                                    );
+                                }
+                                unsafe {
+                                    (*state).mode = LIT;
+                                }
+                                break;
+                            }
+                            if (here.op as i32) & 32 != 0 {
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracevv!(
+                                        slate_support::stderr(),
+                                        c"inflate:         end of block\n".as_ptr() as *mut c_char
+                                    );
+                                }
+                                unsafe {
+                                    (*state).back = -1;
+                                    (*state).mode = TYPE;
+                                }
+                                break;
+                            }
+                            if (here.op as i32) & 64 != 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid literal/length code".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            unsafe {
+                                (*state).extra = (here.op as u32) & 15;
+                                (*state).mode = LENEXT;
+                            }
+                            // fallthrough
+                            __t1 = 13;
+                            continue;
+                        }
+                        13 => {
+                            if (unsafe { (*state).extra }) != 0 {
+                                while bits < unsafe { (*state).extra } {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v68: *mut u8 = next;
+                                    next = unsafe { __v68.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v68 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                unsafe {
+                                    (*state).length = (*state).length
+                                        .wrapping_add(BITS!((*state).extra, hold));
+                                    DROPBITS!((*state).extra, hold, bits);
+                                    (*state).back = ((*state).back as u32)
+                                        .wrapping_add((*state).extra) as i32;
+                                }
+                            }
+                            unsafe {
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracevv!(
+                                        slate_support::stderr(),
+                                        c"inflate:         length %u\n".as_ptr() as *mut c_char,
+                                        (*state).length
+                                    );
+                                }
+                                (*state).was = (*state).length;
+                                (*state).mode = DIST;
+                            }
+                            // fallthrough
+                            __t1 = 14;
+                            continue;
+                        }
+                        14 => {
+                            loop {
+                                here = unsafe {
+                                    *(*state).distcode
+                                        .add(BITS!((*state).distbits, hold) as usize)
+                                };
+                                if (here.bits as u32) <= bits {
+                                    break;
+                                }
+                                if have == 0 {
+                                    break '__slate_break_0;
+                                }
+                                have = have.wrapping_sub(1);
+                                let __v69: *mut u8 = next;
+                                next = unsafe { __v69.add(1) };
+                                hold = hold
+                                    .wrapping_add((unsafe { *__v69 as c_ulong }) << bits);
+                                bits = bits.wrapping_add(8);
+                            }
+                            if (here.op as i32) & 0xf0 == 0 {
+                                last = here;
+                                loop {
+                                    here = unsafe {
+                                        *(*state).distcode
+                                            .add(
+                                                ((last.val as i32) as u32)
+                                                    .wrapping_add(
+                                                        BITS!((last.bits as i32) + (last.op as i32), hold)
+                                                            >> (last.bits as i32),
+                                                    ) as usize,
+                                            )
+                                    };
+                                    if (((last.bits as i32) + (here.bits as i32)) as u32)
+                                        <= bits {
+                                        break;
+                                    }
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v71: *mut u8 = next;
+                                    next = unsafe { __v71.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v71 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                DROPBITS__2!(last.bits, hold, bits);
+                                unsafe {
+                                    (*state).back += last.bits as i32;
+                                }
+                            }
+                            DROPBITS__2!(here.bits, hold, bits);
+                            unsafe {
+                                (*state).back += here.bits as i32;
+                            }
+                            if (here.op as i32) & 64 != 0 {
+                                unsafe {
+                                    (*strm).msg = c"invalid distance code".as_ptr()
+                                        as *mut c_char;
+                                    (*state).mode = BAD;
+                                }
+                                break;
+                            }
+                            unsafe {
+                                (*state).offset = here.val as u32;
+                                (*state).extra = (here.op as u32) & 15;
+                                (*state).mode = DISTEXT;
+                            }
+                            // fallthrough
+                            __t1 = 15;
+                            continue;
+                        }
+                        15 => {
+                            if (unsafe { (*state).extra }) != 0 {
+                                while bits < unsafe { (*state).extra } {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v74: *mut u8 = next;
+                                    next = unsafe { __v74.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v74 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                unsafe {
+                                    (*state).offset = (*state).offset
+                                        .wrapping_add(BITS!((*state).extra, hold));
+                                    DROPBITS!((*state).extra, hold, bits);
+                                    (*state).back = ((*state).back as u32)
+                                        .wrapping_add((*state).extra) as i32;
+                                }
+                            }
+                            #[cfg(feature = "inflate-strict")]
+                            {
+                                if unsafe { (*state).offset > (*state).dmax } {
+                                    unsafe {
+                                        (*strm).msg = c"invalid distance too far back".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                            }
+                            unsafe {
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracevv!(
+                                        slate_support::stderr(),
+                                        c"inflate:         distance %u\n".as_ptr() as *mut c_char,
+                                        (*state).offset
+                                    );
+                                }
+                                (*state).mode = MATCH;
+                            }
+                            // fallthrough
+                            __t1 = 16;
+                            continue;
+                        }
+                        16 => {
+                            if left == 0 {
+                                break '__slate_break_0;
+                            }
+                            copy = out.wrapping_sub(left);
+                            if (unsafe { (*state).offset }) > copy {
+                                // copy from window
+                                copy = unsafe { (*state).offset.wrapping_sub(copy) };
+                                if copy > unsafe { (*state).whave } {
+                                    if (unsafe { (*state).sane }) != 0 {
+                                        unsafe {
+                                            (*strm).msg = c"invalid distance too far back".as_ptr()
+                                                as *mut c_char;
+                                            (*state).mode = BAD;
+                                        }
+                                        #[cfg(not(feature = "inflate-allow-invalid"))]
+                                        {
+                                            break;
+                                        }
+                                    } else {
+                                        #[cfg(all(feature = "inflate-allow-invalid", feature = "zlib-debug"))]
+                                        {
+                                            Trace!(
+                                                slate_support::stderr(),
+                                                c"inflate.c too far\n".as_ptr() as *mut c_char
+                                            );
+                                        }
+                                        #[cfg(feature = "inflate-allow-invalid")]
+                                        {
+                                            copy = copy.wrapping_sub(unsafe { (*state).whave });
+                                            if copy > unsafe { (*state).length } {
+                                                copy = unsafe { (*state).length };
+                                            }
+                                            if copy > left {
+                                                copy = left;
+                                            }
+                                            left = left.wrapping_sub(copy);
+                                            unsafe {
+                                                (*state).length = (*state).length.wrapping_sub(copy);
+                                            }
+                                            loop {
+                                                let __v76: *mut u8 = put;
+                                                put = unsafe { __v76.add(1) };
+                                                unsafe {
+                                                    *__v76 = 0;
+                                                }
+                                                let __v80: u32 = copy.wrapping_sub(1);
+                                                copy = __v80;
+                                                if __v80 == 0 {
+                                                    break;
+                                                }
+                                            }
+                                            if (unsafe { (*state).length }) == 0 {
+                                                unsafe {
+                                                    (*state).mode = LEN;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    #[cfg(feature = "inflate-allow-invalid")]
+                                    {
+                                        break;
+                                    }
+                                }
+                                if copy > unsafe { (*state).wnext } {
+                                    copy = copy.wrapping_sub(unsafe { (*state).wnext });
+                                    from = unsafe {
+                                        (*state).window
+                                            .add((*state).wsize.wrapping_sub(copy) as usize)
+                                    };
+                                } else {
+                                    from = unsafe {
+                                        (*state).window
+                                            .add((*state).wnext.wrapping_sub(copy) as usize)
+                                    };
+                                }
+                                if copy > unsafe { (*state).length } {
+                                    copy = unsafe { (*state).length };
+                                }
+                            } else {
+                                // copy from output
+                                from = unsafe { put.sub((*state).offset as usize) };
+                                copy = unsafe { (*state).length };
+                            }
+                            if copy > left {
+                                copy = left;
+                            }
+                            left = left.wrapping_sub(copy);
+                            unsafe {
+                                (*state).length = (*state).length.wrapping_sub(copy);
+                            }
+                            loop {
+                                let __v84: *mut u8 = from;
+                                from = unsafe { __v84.add(1) };
+                                let __v86: *mut u8 = put;
+                                put = unsafe { __v86.add(1) };
+                                unsafe {
+                                    *__v86 = *__v84;
+                                }
+                                let __v88: u32 = copy.wrapping_sub(1);
+                                copy = __v88;
+                                if __v88 == 0 {
+                                    break;
+                                }
+                            }
+                            if (unsafe { (*state).length }) == 0 {
+                                unsafe {
+                                    (*state).mode = LEN;
+                                }
+                            }
+                            break;
+                        }
+                        17 => {
+                            if left == 0 {
+                                break '__slate_break_0;
+                            }
+                            let __v89: *mut u8 = put;
+                            put = unsafe { __v89.add(1) };
+                            unsafe {
+                                *__v89 = (*state).length as u8;
+                            }
+                            left = left.wrapping_sub(1);
+                            unsafe {
+                                (*state).mode = LEN;
+                            }
+                            break;
+                        }
+                        18 => {
+                            if (unsafe { (*state).wrap }) != 0 {
+                                while bits < (32i32 as u32) {
+                                    if have == 0 {
+                                        break '__slate_break_0;
+                                    }
+                                    have = have.wrapping_sub(1);
+                                    let __v91: *mut u8 = next;
+                                    next = unsafe { __v91.add(1) };
+                                    hold = hold
+                                        .wrapping_add((unsafe { *__v91 as c_ulong }) << bits);
+                                    bits = bits.wrapping_add(8);
+                                }
+                                out = out.wrapping_sub(left);
+                                unsafe {
+                                    (*strm).total_out = (*strm).total_out
+                                        .wrapping_add(out as c_ulong);
+                                    (*state).total = (*state).total
+                                        .wrapping_add(out as c_ulong);
+                                }
+                                if (unsafe { (*state).wrap }) & 4 != 0 && out != 0 {
+                                    let __v92: c_ulong = unsafe {
+                                        UPDATE_CHECK__2!((*state).check, put.sub(out as usize), out)
+                                    };
+                                    unsafe {
+                                        (*state).check = __v92;
+                                        (*strm).adler = __v92;
+                                    }
+                                }
+                                out = left;
+                                if (unsafe { (*state).wrap }) & 4 != 0
+                                    && ZSWAP32!(hold) != unsafe { (*state).check } {
+                                    unsafe {
+                                        (*strm).msg = c"incorrect data check".as_ptr()
+                                            as *mut c_char;
+                                        (*state).mode = BAD;
+                                    }
+                                    break;
+                                }
+                                INITBITS!(hold, bits);
+                                #[cfg(feature = "zlib-debug")]
+                                {
+                                    Tracev!(
+                                        slate_support::stderr(),
+                                        c"inflate:   check matches trailer\n".as_ptr()
+                                            as *mut c_char
+                                    );
+                                }
+                            }
+                            unsafe {
+                                (*state).mode = DONE;
+                            }
+                            // fallthrough
+                            __t1 = 19;
+                            continue;
+                        }
+                        19 => {
+                            ret = 1;
+                            break '__slate_break_0;
+                        }
+                        20 => {
+                            ret = -3;
+                            break '__slate_break_0;
+                        }
+                        21 => {
+                            return -4;
+                        }
+                        22 => {
+                            return -2; // fallthrough
+                        }
+                        _ => {
+                            break;
+                        }
                     }
-                    ret = 1;
-                    break '__join_7;
-                }
-                DROPBITS!(2i32, hold, bits);
-            }
-            RESTORE!(strm, put, left, next, have, state, hold, bits);
-            if (*state).wsize != 0
-                || out != (*strm).avail_out
-                    && ((*state).mode as u32) < 16209
-                    && (((*state).mode as u32) < 16206 || flush != 4)
-            {
-                if updatewindow(
-                    strm,
-                    (*strm).next_out as *const u8,
-                    out.wrapping_sub((*strm).avail_out),
-                ) != 0
-                {
-                    (*state).mode = 16210;
-                    return -4;
                 }
             }
-            r#in = r#in.wrapping_sub((*strm).avail_in);
-            out = out.wrapping_sub((*strm).avail_out);
-            #[cfg(all(target_pointer_width = "64", unix))]
-            let __v8: u64 = (*strm).total_in;
-            #[cfg(any(target_pointer_width = "32", windows))]
-            let __v8: u32 = (*strm).total_in;
-            (*strm).total_in = __v8.wrapping_add(r#in as c_ulong);
-            #[cfg(all(target_pointer_width = "64", unix))]
-            let __v5: u64 = (*strm).total_out;
-            #[cfg(any(target_pointer_width = "32", windows))]
-            let __v5: u32 = (*strm).total_out;
-            (*strm).total_out = __v5.wrapping_add(out as c_ulong);
-            #[cfg(all(target_pointer_width = "64", unix))]
-            let __v2: u64 = (*state).total;
-            #[cfg(any(target_pointer_width = "32", windows))]
-            let __v2: u32 = (*state).total;
-            (*state).total = __v2.wrapping_add(out as c_ulong);
-            if (*state).wrap & 4 != 0 && out != 0 {
-                #[cfg(all(target_pointer_width = "64", unix, not(feature = "no-gzip")))]
-                let __v0: u64 = UPDATE_CHECK__2!(
-                    unsafe { (*state).check },
-                    unsafe { (*strm).next_out }.sub(out as usize),
-                    out,
-                    state
-                );
-                #[cfg(all(any(target_pointer_width = "32", windows), not(feature = "no-gzip")))]
-                let __v0: u32 = UPDATE_CHECK__2!(
-                    unsafe { (*state).check },
-                    unsafe { (*strm).next_out }.sub(out as usize),
-                    out,
-                    state
-                );
-                #[cfg(all(target_pointer_width = "64", unix, feature = "no-gzip"))]
-                let __v0: u64 = UPDATE_CHECK!(
-                    unsafe { (*state).check },
-                    unsafe { (*strm).next_out }.sub(out as usize),
-                    out
-                );
-                #[cfg(all(any(target_pointer_width = "32", windows), feature = "no-gzip"))]
-                let __v0: u32 = UPDATE_CHECK!(
-                    unsafe { (*state).check },
-                    unsafe { (*strm).next_out }.sub(out as usize),
-                    out
-                );
-                (*state).check = __v0;
-                (*strm).adler = __v0;
+        }
+        // Return from inflate(), updating the total counts and the check value.
+        // If there was no progress during the inflate() call, return a buffer
+        // error.  Call updatewindow() to create and/or update the window state.
+        // Note: a memory error from inflate() is non-recoverable.
+    }
+    RESTORE!(strm, put, left, next, have, state, hold, bits);
+    if (unsafe { (*state).wsize }) != 0
+        || out != unsafe { (*strm).avail_out } && (unsafe { (*state).mode }) < BAD
+            && ((unsafe { (*state).mode }) < CHECK || flush != 4) {
+        if updatewindow(
+            strm,
+            unsafe { (*strm).next_out as *const u8 },
+            out.wrapping_sub(unsafe { (*strm).avail_out }),
+        ) != 0 {
+            unsafe {
+                (*state).mode = MEM;
             }
-            (*strm).data_type = ((*state).bits as i32)
-                + if (*state).last != 0 { 64 } else { 0 }
-                + if ((*state).mode as u32) == 16191 {
-                    128
-                } else {
-                    0
-                }
-                + if ((*state).mode as u32) == 16199 || ((*state).mode as u32) == 16194 {
-                    256
-                } else {
-                    0
-                };
-            if (r#in == 0 && out == 0 || flush == 4) && ret == 0 {
-                ret = -5;
-            }
-            return ret;
+            return -4;
         }
     }
-    // fallthrough
-    // Return from inflate(), updating the total counts and the check value.
-    // If there was no progress during the inflate() call, return a buffer
-    // error.  Call updatewindow() to create and/or update the window state.
-    // Note: a memory error from inflate() is non-recoverable.
+    r#in = r#in.wrapping_sub(unsafe { (*strm).avail_in });
+    out = out.wrapping_sub(unsafe { (*strm).avail_out });
+    unsafe {
+        (*strm).total_in = (*strm).total_in.wrapping_add(r#in as c_ulong);
+        (*strm).total_out = (*strm).total_out.wrapping_add(out as c_ulong);
+        (*state).total = (*state).total.wrapping_add(out as c_ulong);
+    }
+    if (unsafe { (*state).wrap }) & 4 != 0 && out != 0 {
+        #[cfg(not(feature = "no-gzip"))]
+        let __v90: c_ulong = unsafe {
+            UPDATE_CHECK!((*state).check, (*strm).next_out.sub(out as usize), out, state)
+                as c_ulong
+        };
+        #[cfg(feature = "no-gzip")]
+        let __v90: c_ulong = unsafe {
+            UPDATE_CHECK__2!((*state).check, (*strm).next_out.sub(out as usize), out)
+        };
+        unsafe {
+            (*state).check = __v90;
+            (*strm).adler = __v90;
+        }
+    }
+    unsafe {
+        (*strm).data_type = ((*state).bits as i32)
+            + if (*state).last != 0 { 64 } else { 0 }
+            + if (*state).mode == TYPE { 128 } else { 0 }
+            + if (*state).mode == LEN_ || (*state).mode == COPY_ { 256 } else { 0 };
+    }
+    if (r#in == 0 && out == 0 || flush == 4) && ret == 0 {
+        ret = -5;
+    }
+    ret
 }
 
-static mut order: __SlateAlignLargeArray<[u16; 19]> = __SlateAlignLargeArray([
-    16u16, 17u16, 18u16, 0u16, 8u16, 7u16, 9u16, 6u16, 10u16, 5u16, 11u16, 4u16, 12u16, 3u16,
-    13u16, 2u16, 14u16, 1u16, 15u16,
-]);
+static order: __SlateAlignLargeArray<[u16; 19]> = __SlateAlignLargeArray(
+    [
+        16u16, 17u16, 18u16, 0u16, 8u16, 7u16, 9u16, 6u16, 10u16, 5u16, 11u16, 4u16,
+        12u16, 3u16, 13u16, 2u16, 14u16, 1u16, 15u16,
+    ],
+);
 
 #[unsafe(no_mangle)]
 extern "C-unwind" fn inflateEnd(strm: *mut z_stream_s) -> i32 {
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
-    if !unsafe { (*state).window }.is_null() {
-        ZFREE!(strm, unsafe { (*state).window });
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
+    if !unsafe { (*state).window.is_null() } {
+        unsafe {
+            ZFREE!(strm, (*state).window);
+        }
     }
-    ZFREE!(strm, unsafe { (*strm).state });
     unsafe {
-        (*strm).state = std::ptr::null_mut::<internal_state>();
+        ZFREE!(strm, (*strm).state);
+        (*strm).state = core::ptr::null_mut::<internal_state>();
     }
-    #[cfg(feature = "zlib-debug")]
-    {
-        Tracev!(
-            slate_support::stderr(),
-            c"inflate: end\n".as_ptr() as *mut c_char
-        );
-    }
+    Tracev!(slate_support::stderr(), c"inflate: end\n".as_ptr() as *mut c_char);
     0
 }
 
@@ -4091,48 +3813,47 @@ extern "C-unwind" fn inflateGetDictionary(
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
     // copy dictionary
     if (unsafe { (*state).whave }) != 0 && !dictionary.is_null() {
-        #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+        #[cfg(any(unix, not(target_arch = "arm")))]
         {
             unsafe {
-                std::ptr::copy_nonoverlapping(
-                    ((unsafe { (*state).window }.offset((*state).wnext as isize) as *const ())
+                core::ptr::copy_nonoverlapping(
+                    (((*state).window.add((*state).wnext as usize) as *const ())
                         as *const core::ffi::c_void) as *const u8,
                     ((dictionary as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                    ((unsafe { (*state).whave }.wrapping_sub((*state).wnext) as size_t) as usize)
+                    (((*state).whave.wrapping_sub((*state).wnext) as size_t) as usize)
                         as usize,
                 )
             };
             unsafe {
-                std::ptr::copy_nonoverlapping(
-                    (((*state).window as *const ()) as *const core::ffi::c_void) as *const u8,
+                core::ptr::copy_nonoverlapping(
+                    (((*state).window as *const ()) as *const core::ffi::c_void)
+                        as *const u8,
                     ((dictionary
-                        .offset((*state).whave as isize)
-                        .offset(-((*state).wnext as isize)) as *mut ())
+                        .add((*state).whave as usize)
+                        .sub((*state).wnext as usize) as *mut ())
                         as *mut core::ffi::c_void) as *mut u8,
                     (((*state).wnext as size_t) as usize) as usize,
                 )
             };
         }
-        #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+        #[cfg(all(target_arch = "arm", windows))]
         {
             unsafe {
-                std::ptr::copy_nonoverlapping(
-                    (unsafe { (*state).window }.offset((*state).wnext as isize) as *const ())
+                core::ptr::copy_nonoverlapping(
+                    ((*state).window.add((*state).wnext as usize) as *const ())
                         as *const u8,
-                    dictionary as *mut u8,
-                    (unsafe { (*state).whave }.wrapping_sub((*state).wnext) as size_t) as usize,
+                    (dictionary as *mut ()) as *mut u8,
+                    ((*state).whave.wrapping_sub((*state).wnext) as size_t) as usize,
                 )
             };
             unsafe {
-                std::ptr::copy_nonoverlapping(
+                core::ptr::copy_nonoverlapping(
                     ((*state).window as *const ()) as *const u8,
-                    (dictionary
-                        .offset((*state).whave as isize)
-                        .offset(-((*state).wnext as isize)) as *mut ())
-                        as *mut u8,
+                    (dictionary.add((*state).whave as usize).sub((*state).wnext as usize)
+                        as *mut ()) as *mut u8,
                     ((*state).wnext as size_t) as usize,
                 )
             };
@@ -4153,18 +3874,17 @@ extern "C-unwind" fn inflateSetDictionary(
     dictLength: u32,
 ) -> i32 {
     let mut dictid: c_ulong = 0;
-    let mut ret: i32 = 0;
     // check state
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
-    if (unsafe { (*state).wrap }) != 0 && ((unsafe { (*state).mode }) as u32) != 16190 {
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
+    if (unsafe { (*state).wrap }) != 0 && (unsafe { (*state).mode }) != DICT {
         return -2;
     }
     // check for correct dictionary identifier
-    if ((unsafe { (*state).mode }) as u32) == 16190 {
-        dictid = unsafe { adler32((0 as c_ulong), std::ptr::null::<u8>(), 0u32) };
+    if (unsafe { (*state).mode }) == DICT {
+        dictid = unsafe { adler32(0 as c_ulong, core::ptr::null::<u8>(), 0u32) };
         dictid = unsafe { adler32(dictid, dictionary, dictLength) };
         if dictid != unsafe { (*state).check } {
             return -3;
@@ -4172,45 +3892,43 @@ extern "C-unwind" fn inflateSetDictionary(
     }
     // copy dictionary to window using updatewindow(), which will amend the
     // existing dictionary if appropriate
-    ret = updatewindow(
+    let ret: i32 = updatewindow(
         strm,
         unsafe { dictionary.add(dictLength as usize) },
         dictLength,
     );
     if ret != 0 {
         unsafe {
-            (*state).mode = 16210;
+            (*state).mode = MEM;
         }
         return -4;
     }
     unsafe {
         (*state).havedict = 1;
     }
-    #[cfg(feature = "zlib-debug")]
-    {
-        Tracev!(
-            slate_support::stderr(),
-            c"inflate:   dictionary set\n".as_ptr() as *mut c_char
-        );
-    }
+    Tracev!(
+        slate_support::stderr(),
+        c"inflate:   dictionary set\n".as_ptr() as *mut c_char
+    );
     0
 }
 
 #[unsafe(no_mangle)]
-extern "C-unwind" fn inflateGetHeader(strm: *mut z_stream_s, head: *mut gz_header_s) -> i32 {
+extern "C-unwind" fn inflateGetHeader(
+    strm: *mut z_stream_s,
+    head: *mut gz_header_s,
+) -> i32 {
     // check state
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
     if (unsafe { (*state).wrap }) & 2 == 0 {
         return -2;
     }
     // save header structure
     unsafe {
         (*state).head = head;
-    }
-    unsafe {
         (*head).done = 0;
     }
     0
@@ -4229,7 +3947,8 @@ fn syncsearch(have: *mut u32, buf: *const u8, len: u32) -> u32 {
     let mut got: u32 = unsafe { *have };
     let mut next: u32 = 0;
     while next < len && got < 4 {
-        if ((unsafe { *buf.add(next as usize) }) as i32) == if got < 2 { 0 } else { 255 } {
+        if (unsafe { *buf.add(next as usize) as i32 })
+            == if got < 2 { 0 } else { 0xff } {
             got = got.wrapping_add(1);
         } else {
             if (unsafe { *buf.add(next as usize) }) != 0 {
@@ -4249,70 +3968,55 @@ fn syncsearch(have: *mut u32, buf: *const u8, len: u32) -> u32 {
 #[unsafe(no_mangle)]
 extern "C-unwind" fn inflateSync(strm: *mut z_stream_s) -> i32 {
     let mut len: u32 = 0; // number of bytes to look at or looked at
-    let mut flags: i32 = 0; // temporary to save header status
-    let mut r#in: c_ulong = 0;
-    let mut out: c_ulong = 0; // temporary to save total_in and total_out
+    // temporary to save header status
+    // temporary to save total_in and total_out
     let mut buf: [u8; 4] = [0u8; 4]; // to restore bit buffer to byte string
-    let mut state: *mut inflate_state = unsafe { std::mem::zeroed() };
     // check parameters
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
-    state = (unsafe { (*strm).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
     if (unsafe { (*strm).avail_in }) == 0 && (unsafe { (*state).bits }) < 8 {
         return -5;
     }
     // if first time, start search in bit buffer
-    if ((unsafe { (*state).mode }) as u32) != 16211 {
+    if (unsafe { (*state).mode }) != SYNC {
         unsafe {
-            (*state).mode = 16211;
-        }
-        unsafe {
-            (*state).hold = (*state).hold >> ((*state).bits & 7);
-        }
-        let __v4: u32 = unsafe { (*state).bits };
-        unsafe {
-            (*state).bits = __v4.wrapping_sub((*state).bits & 7);
+            (*state).mode = SYNC;
+            (*state).hold >>= (*state).bits & 7;
+            (*state).bits = (*state).bits.wrapping_sub((*state).bits & 7);
         }
         len = 0;
         while (unsafe { (*state).bits }) >= 8 {
-            let __v6: u32 = len;
-            len = __v6.wrapping_add(1);
-            buf[__v6 as usize] = (unsafe { (*state).hold }) as u8;
+            let __v0: u32 = len;
+            len = __v0.wrapping_add(1);
+            buf[__v0 as usize] = unsafe { (*state).hold as u8 };
             unsafe {
-                (*state).hold = (*state).hold >> 8i32;
-            }
-            let __v12: u32 = unsafe { (*state).bits };
-            unsafe {
-                (*state).bits = __v12.wrapping_sub(8);
+                (*state).hold >>= 8i32;
+                (*state).bits = (*state).bits.wrapping_sub(8);
             }
         }
         unsafe {
             (*state).have = 0;
         }
         syncsearch(
-            unsafe { std::ptr::addr_of_mut!((*state).have) },
+            unsafe { core::ptr::addr_of_mut!((*state).have) },
             buf.as_mut_ptr() as *const u8,
             len,
         );
     }
     // search available input
-    len = syncsearch(
-        unsafe { std::ptr::addr_of_mut!((*state).have) },
-        (unsafe { (*strm).next_in }) as *const u8,
-        unsafe { (*strm).avail_in },
-    );
-    let __v16: u32 = unsafe { (*strm).avail_in };
+    len = unsafe {
+        syncsearch(
+            core::ptr::addr_of_mut!((*state).have),
+            (*strm).next_in as *const u8,
+            (*strm).avail_in,
+        )
+    };
     unsafe {
-        (*strm).avail_in = __v16.wrapping_sub(len);
-    }
-    let __v19: *mut u8 = unsafe { (*strm).next_in };
-    unsafe {
-        (*strm).next_in = __v19.add(len as usize);
-    }
-    let __v22: c_ulong = unsafe { (*strm).total_in };
-    unsafe {
-        (*strm).total_in = __v22.wrapping_add(len as c_ulong);
+        (*strm).avail_in = (*strm).avail_in.wrapping_sub(len);
+        (*strm).next_in = (*strm).next_in.add(len as usize);
+        (*strm).total_in = (*strm).total_in.wrapping_add(len as c_ulong);
     }
     // return no joy or set up to restart inflate() on a new block
     if (unsafe { (*state).have }) != 4 {
@@ -4323,28 +4027,20 @@ extern "C-unwind" fn inflateSync(strm: *mut z_stream_s) -> i32 {
             (*state).wrap = 0;
         }
     } else {
-        let __v26: i32 = (unsafe { (*state).wrap }) & !4;
         unsafe {
-            (*state).wrap = __v26;
+            (*state).wrap &= !4;
         }
-    }
-    // if no header yet, treat as raw
+    } // if no header yet, treat as raw
     // no point in computing a check value now
-    flags = unsafe { (*state).flags };
-    r#in = unsafe { (*strm).total_in };
-    out = unsafe { (*strm).total_out };
+    let flags: i32 = unsafe { (*state).flags };
+    let r#in: c_ulong = unsafe { (*strm).total_in };
+    let out: c_ulong = unsafe { (*strm).total_out };
     inflateReset(strm);
     unsafe {
         (*strm).total_in = r#in;
-    }
-    unsafe {
         (*strm).total_out = out;
-    }
-    unsafe {
         (*state).flags = flags;
-    }
-    unsafe {
-        (*state).mode = 16191;
+        (*state).mode = TYPE;
     }
     0
 }
@@ -4360,32 +4056,34 @@ extern "C-unwind" fn inflateSyncPoint(strm: *mut z_stream_s) -> i32 {
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
-    (((unsafe { (*state).mode }) as u32) == 16193 && (unsafe { (*state).bits }) == 0) as i32
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
+    ((unsafe { (*state).mode }) == STORED && (unsafe { (*state).bits }) == 0) as i32
 }
 
 #[unsafe(no_mangle)]
 extern "C-unwind" fn inflateCopy(dest: *mut z_stream_s, source: *mut z_stream_s) -> i32 {
-    let mut window: *mut u8 = unsafe { std::mem::zeroed() };
+    let mut window: *mut u8 = unsafe { core::mem::zeroed() };
     // check input
     if inflateStateCheck(source) != 0 || dest.is_null() {
         return -2;
     }
-    let state: *mut inflate_state = (unsafe { (*source).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*source).state as *mut inflate_state };
     // allocate space
-    let copy: *mut inflate_state =
-        ZALLOC__2!(source, 1i32, std::mem::size_of::<inflate_state>() as size_t)
-            as *mut inflate_state;
+    let copy: *mut inflate_state = ZALLOC__2!(
+        source,
+        1i32,
+        core::mem::size_of::<inflate_state>() as size_t
+    ) as *mut inflate_state;
     if copy.is_null() {
         return -4;
     }
-    zmemzero!(copy, std::mem::size_of::<inflate_state>() as size_t);
-    window = std::ptr::null_mut::<u8>();
-    if !unsafe { (*state).window }.is_null() {
+    zmemzero!(copy, core::mem::size_of::<inflate_state>() as size_t);
+    window = core::ptr::null_mut::<u8>();
+    if !unsafe { (*state).window.is_null() } {
         window = ZALLOC!(
             source,
             1u32 << unsafe { (*state).wbits },
-            std::mem::size_of::<u8>() as size_t
+            core::mem::size_of::<u8>() as size_t
         ) as *mut u8;
         if window.is_null() {
             ZFREE!(source, copy);
@@ -4393,37 +4091,37 @@ extern "C-unwind" fn inflateCopy(dest: *mut z_stream_s, source: *mut z_stream_s)
         }
     }
     // copy state
-    #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+    #[cfg(any(unix, not(target_arch = "arm")))]
     {
         unsafe {
-            std::ptr::copy_nonoverlapping(
+            core::ptr::copy_nonoverlapping(
                 ((source as *const ()) as *const core::ffi::c_void) as *const u8,
                 ((dest as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                ((std::mem::size_of::<z_stream_s>() as size_t) as usize) as usize,
+                ((core::mem::size_of::<z_stream_s>() as size_t) as usize) as usize,
             )
         };
         unsafe {
-            std::ptr::copy_nonoverlapping(
+            core::ptr::copy_nonoverlapping(
                 ((state as *const ()) as *const core::ffi::c_void) as *const u8,
                 ((copy as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                ((std::mem::size_of::<inflate_state>() as size_t) as usize) as usize,
+                ((core::mem::size_of::<inflate_state>() as size_t) as usize) as usize,
             )
         };
     }
-    #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+    #[cfg(all(target_arch = "arm", windows))]
     {
         unsafe {
-            std::ptr::copy_nonoverlapping(
-                source as *const u8,
-                dest as *mut u8,
-                std::mem::size_of::<z_stream_s>(),
+            core::ptr::copy_nonoverlapping(
+                (source as *const ()) as *const u8,
+                (dest as *mut ()) as *mut u8,
+                (core::mem::size_of::<z_stream_s>() as size_t) as usize,
             )
         };
         unsafe {
-            std::ptr::copy_nonoverlapping(
-                state as *const u8,
-                copy as *mut u8,
-                std::mem::size_of::<inflate_state>(),
+            core::ptr::copy_nonoverlapping(
+                (state as *const ()) as *const u8,
+                (copy as *mut ()) as *mut u8,
+                (core::mem::size_of::<inflate_state>() as size_t) as usize,
             )
         };
     }
@@ -4432,93 +4130,98 @@ extern "C-unwind" fn inflateCopy(dest: *mut z_stream_s, source: *mut z_stream_s)
     }
     #[cfg(not(feature = "pkzip-bug"))]
     {
-        if (unsafe { (*state).lencode })
-            >= ((unsafe { (*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28 })
-                as *const __SlateRecord_inftrees_h_28)
-            && (unsafe { (*state).lencode })
-                <= ((unsafe {
-                    ((*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
-                        .offset(1444i32 as isize)
-                        .sub(1)
-                }) as *const __SlateRecord_inftrees_h_28)
-        {
+        if unsafe {
+            (*state).lencode
+                >= ((*state).codes.as_mut_ptr() as *const __SlateRecord_inftrees_h_24)
+                && (*state).lencode
+                    <= ((*state).codes
+                        .as_mut_ptr()
+                        .offset((852i32 + 592i32) as isize)
+                        .sub(1) as *const __SlateRecord_inftrees_h_24)
+        } {
             unsafe {
-                (*copy).lencode = ((*copy).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
+                (*copy).lencode = (*copy).codes
+                    .as_mut_ptr()
                     .offset(
-                        (unsafe { (*state).lencode }.offset_from(
-                            ((*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
-                                as *const __SlateRecord_inftrees_h_28,
-                        ) as ptrdiff_t) as isize,
-                    ) as *const __SlateRecord_inftrees_h_28;
-            }
-            unsafe {
-                (*copy).distcode = ((*copy).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
+                        ((*state).lencode
+                            .offset_from(
+                                (*state).codes.as_mut_ptr()
+                                    as *const __SlateRecord_inftrees_h_24,
+                            ) as ptrdiff_t) as isize,
+                    ) as *const __SlateRecord_inftrees_h_24;
+                (*copy).distcode = (*copy).codes
+                    .as_mut_ptr()
                     .offset(
-                        (unsafe { (*state).distcode }.offset_from(
-                            ((*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
-                                as *const __SlateRecord_inftrees_h_28,
-                        ) as ptrdiff_t) as isize,
-                    ) as *const __SlateRecord_inftrees_h_28;
+                        ((*state).distcode
+                            .offset_from(
+                                (*state).codes.as_mut_ptr()
+                                    as *const __SlateRecord_inftrees_h_24,
+                            ) as ptrdiff_t) as isize,
+                    ) as *const __SlateRecord_inftrees_h_24;
             }
         }
     }
     #[cfg(feature = "pkzip-bug")]
     {
-        if (unsafe { (*state).lencode })
-            >= ((unsafe { (*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28 })
-                as *const __SlateRecord_inftrees_h_28)
-            && (unsafe { (*state).lencode })
-                <= ((unsafe {
-                    ((*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
-                        .offset(1448i32 as isize)
-                        .sub(1)
-                }) as *const __SlateRecord_inftrees_h_28)
-        {
+        if unsafe {
+            (*state).lencode
+                >= ((*state).codes.as_mut_ptr() as *const __SlateRecord_inftrees_h_24)
+                && (*state).lencode
+                    <= ((*state).codes
+                        .as_mut_ptr()
+                        .offset((854i32 + 594i32) as isize)
+                        .sub(1) as *const __SlateRecord_inftrees_h_24)
+        } {
             unsafe {
-                (*copy).lencode = ((*copy).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
+                (*copy).lencode = (*copy).codes
+                    .as_mut_ptr()
                     .offset(
-                        (unsafe { (*state).lencode }.offset_from(
-                            ((*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
-                                as *const __SlateRecord_inftrees_h_28,
-                        ) as ptrdiff_t) as isize,
-                    ) as *const __SlateRecord_inftrees_h_28;
-            }
-            unsafe {
-                (*copy).distcode = ((*copy).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
+                        ((*state).lencode
+                            .offset_from(
+                                (*state).codes.as_mut_ptr()
+                                    as *const __SlateRecord_inftrees_h_24,
+                            ) as ptrdiff_t) as isize,
+                    ) as *const __SlateRecord_inftrees_h_24;
+                (*copy).distcode = (*copy).codes
+                    .as_mut_ptr()
                     .offset(
-                        (unsafe { (*state).distcode }.offset_from(
-                            ((*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
-                                as *const __SlateRecord_inftrees_h_28,
-                        ) as ptrdiff_t) as isize,
-                    ) as *const __SlateRecord_inftrees_h_28;
+                        ((*state).distcode
+                            .offset_from(
+                                (*state).codes.as_mut_ptr()
+                                    as *const __SlateRecord_inftrees_h_24,
+                            ) as ptrdiff_t) as isize,
+                    ) as *const __SlateRecord_inftrees_h_24;
             }
         }
     }
     unsafe {
-        (*copy).next = ((*copy).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28).offset(
-            (unsafe { (*state).next }.offset_from(
-                ((*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
-                    as *mut __SlateRecord_inftrees_h_28,
-            ) as ptrdiff_t) as isize,
-        );
+        (*copy).next = (*copy).codes
+            .as_mut_ptr()
+            .offset(
+                ((*state).next
+                    .offset_from(
+                        (*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_24,
+                    ) as ptrdiff_t) as isize,
+            );
     }
     if !window.is_null() {
-        #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+        #[cfg(any(unix, not(target_arch = "arm")))]
         {
             unsafe {
-                std::ptr::copy_nonoverlapping(
-                    (((*state).window as *const ()) as *const core::ffi::c_void) as *const u8,
+                core::ptr::copy_nonoverlapping(
+                    (((*state).window as *const ()) as *const core::ffi::c_void)
+                        as *const u8,
                     ((window as *mut ()) as *mut core::ffi::c_void) as *mut u8,
                     (((*state).whave as size_t) as usize) as usize,
                 )
             };
         }
-        #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+        #[cfg(all(target_arch = "arm", windows))]
         {
             unsafe {
-                std::ptr::copy_nonoverlapping(
+                core::ptr::copy_nonoverlapping(
                     ((*state).window as *const ()) as *const u8,
-                    window as *mut u8,
+                    (window as *mut ()) as *mut u8,
                     ((*state).whave as size_t) as usize,
                 )
             };
@@ -4526,8 +4229,6 @@ extern "C-unwind" fn inflateCopy(dest: *mut z_stream_s, source: *mut z_stream_s)
     }
     unsafe {
         (*copy).window = window;
-    }
-    unsafe {
         (*dest).state = copy as *mut internal_state;
     }
     0
@@ -4538,7 +4239,11 @@ extern "C-unwind" fn inflateUndermine(strm: *mut z_stream_s, subvert: i32) -> i3
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
+    #[cfg(not(feature = "inflate-allow-invalid"))]
+    {
+        subvert;
+    }
     unsafe {
         #[cfg(not(feature = "inflate-allow-invalid"))]
         {
@@ -4551,11 +4256,11 @@ extern "C-unwind" fn inflateUndermine(strm: *mut z_stream_s, subvert: i32) -> i3
     }
     #[cfg(not(feature = "inflate-allow-invalid"))]
     {
-        -3
+        return -3;
     }
     #[cfg(feature = "inflate-allow-invalid")]
     {
-        0
+        return 0;
     }
 }
 
@@ -4564,15 +4269,14 @@ extern "C-unwind" fn inflateValidate(strm: *mut z_stream_s, check: i32) -> i32 {
     if inflateStateCheck(strm) != 0 {
         return -2;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
     if check != 0 && (unsafe { (*state).wrap }) != 0 {
         unsafe {
-            (*state).wrap = (*state).wrap | 4;
+            (*state).wrap |= 4;
         }
     } else {
-        let __v5: i32 = (unsafe { (*state).wrap }) & !4;
         unsafe {
-            (*state).wrap = __v5;
+            (*state).wrap &= !4;
         }
     }
     0
@@ -4581,55 +4285,45 @@ extern "C-unwind" fn inflateValidate(strm: *mut z_stream_s, check: i32) -> i32 {
 #[unsafe(no_mangle)]
 extern "C-unwind" fn inflateMark(strm: *mut z_stream_s) -> c_long {
     if inflateStateCheck(strm) != 0 {
-        return -(65536 as c_long);
+        return -((1 as c_long) << 16i32);
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
     #[cfg(all(target_pointer_width = "64", unix))]
     {
-        ((((unsafe { (*state).back }) as c_ulong) << 16i32) as c_long)
-            + ((if ((unsafe { (*state).mode }) as u32) == 16195 {
+        return (((unsafe { (*state).back as c_ulong }) << 16i32) as c_long)
+            + ((if (unsafe { (*state).mode }) == COPY {
                 unsafe { (*state).length }
+            } else if (unsafe { (*state).mode }) == MATCH {
+                unsafe { (*state).was.wrapping_sub((*state).length) }
             } else {
-                if ((unsafe { (*state).mode }) as u32) == 16204 {
-                    unsafe { (*state).was }.wrapping_sub(unsafe { (*state).length })
-                } else {
-                    0u32
-                }
-            }) as c_long)
+                0u32
+            }) as c_long);
     }
     #[cfg(any(target_pointer_width = "32", windows))]
     {
-        ((((((unsafe { (*state).back }) as c_long) as c_ulong) << 16i32) as c_long) as c_ulong)
+        return ((((unsafe { ((*state).back as c_long) as c_ulong }) << 16i32) as c_long)
+                as c_ulong)
             .wrapping_add(
-                (if ((unsafe { (*state).mode }) as u32) == 16195 {
+                (if (unsafe { (*state).mode }) == COPY {
                     unsafe { (*state).length }
+                } else if (unsafe { (*state).mode }) == MATCH {
+                    unsafe { (*state).was.wrapping_sub((*state).length) }
                 } else {
-                    if ((unsafe { (*state).mode }) as u32) == 16204 {
-                        unsafe { (*state).was }.wrapping_sub(unsafe { (*state).length })
-                    } else {
-                        0u32
-                    }
+                    0u32
                 }) as c_ulong,
-            ) as c_long
+            ) as c_long;
     }
 }
-
-#[cfg(all(target_pointer_width = "64", unix))]
-const __SLATE_HOIST_inflateCodesUsed: c_ulong = (18446744073709551615 as c_ulong);
-
-#[cfg(any(target_pointer_width = "32", windows))]
-const __SLATE_HOIST_inflateCodesUsed: c_ulong = (4294967295 as c_ulong);
 
 #[unsafe(no_mangle)]
 extern "C-unwind" fn inflateCodesUsed(strm: *mut z_stream_s) -> c_ulong {
     if inflateStateCheck(strm) != 0 {
-        return __SLATE_HOIST_inflateCodesUsed;
+        return -1i32 as c_ulong;
     }
-    let state: *mut inflate_state = (unsafe { (*strm).state }) as *mut inflate_state;
-    ((unsafe {
-        unsafe { (*state).next }.offset_from(
-            ((*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_28)
-                as *mut __SlateRecord_inftrees_h_28,
-        )
-    }) as ptrdiff_t) as c_ulong
+    let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
+    unsafe {
+        ((*state).next
+            .offset_from((*state).codes.as_mut_ptr() as *mut __SlateRecord_inftrees_h_24)
+            as ptrdiff_t) as c_ulong
+    }
 }

@@ -1,6 +1,8 @@
+
 //! adler32.c -- compute the Adler-32 checksum of a data stream
 //! Copyright (C) 1995-2011, 2016 Mark Adler
 //! For conditions of distribution and use, see copyright notice in zlib.h
+//! for initializing zalloc, zfree, opaque
 macro_rules! DO16 {
     ($buf:expr, $adler:expr, $sum2:expr) => {
         DO8!($buf, 0i32, $adler, $sum2);
@@ -10,13 +12,9 @@ macro_rules! DO16 {
 
 macro_rules! DO1 {
     ($buf:expr, $i:expr, $adler:expr, $sum2:expr) => {
-        let __v: c_ulong = $adler;
-        let __v2: c_ulong =
-            __v.wrapping_add(((unsafe { *$buf.offset(($i) as isize) }) as i32) as c_ulong);
-        $adler = __v2;
-        let __v3: c_ulong = $sum2;
-        let __v4: c_ulong = __v3.wrapping_add($adler);
-        $sum2 = __v4;
+        $adler = $adler
+            .wrapping_add(unsafe { (*$buf.offset(($i) as isize) as i32) as c_ulong });
+        $sum2 = $sum2.wrapping_add($adler);
     };
 }
 
@@ -43,52 +41,43 @@ macro_rules! DO8 {
 
 macro_rules! MOD28 {
     ($a:expr) => {
-        let __v: c_ulong = $a;
-        let __v2: c_ulong = __v % 65521;
-        $a = __v2;
+        $a %= 65521;
     };
 }
 
-#[cfg(all(target_pointer_width = "64", unix))]
 macro_rules! MOD63 {
     ($a:expr) => {
-        let __v: off_t = $a;
-        let __v2: off_t = __v % 65521;
-        $a = __v2;
-    };
-}
-
-#[cfg(all(target_pointer_width = "32", unix))]
-macro_rules! MOD63 {
-    ($a:expr) => {
-        let __v: off_t = $a;
-        let __v2: off_t = ((__v as c_ulong) % 65521) as off_t;
-        $a = __v2;
-    };
-}
-
-#[cfg(windows)]
-macro_rules! MOD63 {
-    ($a:expr) => {
-        let __v: i64 = $a;
-        let __v2: i64 = __v % 65521;
-        $a = __v2;
+        $a %= 65521;
     };
 }
 
 macro_rules! MOD {
     ($a:expr) => {
-        let __v: c_ulong = $a;
-        let __v2: c_ulong = __v % 65521;
-        $a = __v2;
+        $a %= 65521;
     };
 }
 
-use core::ffi::c_long;
+#[cfg(windows)]
+mod __slate_oldnames {
+    #[link(name = "oldnames")]
+    unsafe extern "C" {}
+}
+
 use core::ffi::c_ulong;
+#[cfg(target_env = "gnu")]
+use slate_support::off64_t;
 #[cfg(unix)]
 use slate_support::off_t;
 use slate_support::size_t;
+
+#[cfg(all(target_arch = "aarch64", target_os = "freebsd"))]
+core::arch::global_asm!(".symver __qsort_r_compat, qsort_r@FBSD_1.0");
+
+#[cfg(all(target_arch = "x86_64", target_os = "freebsd"))]
+core::arch::global_asm!(
+    ".symver __qsort_r_compat, qsort_r@FBSD_1.0",
+    options(att_syntax),
+);
 
 // @(#) $Id$
 // largest prime smaller than 65536
@@ -96,15 +85,19 @@ use slate_support::size_t;
 /// use NO_DIVIDE if your processor does not do division in hardware --
 /// try it both ways to see which is faster
 #[unsafe(no_mangle)]
-extern "C-unwind" fn adler32_z(mut adler: c_ulong, mut buf: *const u8, mut len: size_t) -> c_ulong {
+extern "C-unwind" fn adler32_z(
+    mut adler: c_ulong,
+    mut buf: *const u8,
+    mut len: size_t,
+) -> c_ulong {
     let mut sum2: c_ulong = 0;
     let mut n: u32 = 0;
     // split Adler-32 into component sums
-    sum2 = adler >> 16i32 & 65535;
-    adler &= 65535;
+    sum2 = adler >> 16i32 & 0xffff;
+    adler &= 0xffff;
     // in case user likes doing a byte at a time, keep it fast
     if len == 1 {
-        adler = adler.wrapping_add(((unsafe { *buf.add(0) }) as i32) as c_ulong);
+        adler = adler.wrapping_add(unsafe { (*buf.add(0) as i32) as c_ulong });
         if adler >= 65521 {
             adler = adler.wrapping_sub(65521);
         }
@@ -121,15 +114,14 @@ extern "C-unwind" fn adler32_z(mut adler: c_ulong, mut buf: *const u8, mut len: 
     // in case short lengths are provided, keep it somewhat fast
     if len < 16 {
         loop {
-            let __v17: size_t = len;
-            len = __v17.wrapping_sub(1);
-            if __v17 == 0 {
+            let __v1: size_t = len;
+            len = __v1.wrapping_sub(1);
+            if __v1 == 0 {
                 break;
             }
-            let __v10: *const u8 = buf;
-            buf = unsafe { __v10.add(1) };
-            let __v12: u8 = unsafe { *__v10 };
-            adler = adler.wrapping_add((__v12 as i32) as c_ulong);
+            let __v0: *const u8 = buf;
+            buf = unsafe { __v0.add(1) };
+            adler = adler.wrapping_add(unsafe { (*__v0 as i32) as c_ulong });
             sum2 = sum2.wrapping_add(adler);
         }
         if adler >= 65521 {
@@ -141,15 +133,13 @@ extern "C-unwind" fn adler32_z(mut adler: c_ulong, mut buf: *const u8, mut len: 
     // do length NMAX blocks -- requires just one modulo operation
     while len >= 5552 {
         len = len.wrapping_sub(5552);
-        n = 347u32; // NMAX is divisible by 16
+        n = (5552i32 / 16i32) as u32; // NMAX is divisible by 16
         loop {
-            DO16!(buf, adler, sum2);
-            // 16 sums unrolled
-            let __v90: *const u8 = buf;
-            buf = unsafe { __v90.add(16) };
-            let __v94: u32 = n.wrapping_sub(1);
-            n = __v94;
-            if __v94 == 0 {
+            DO16!(buf, adler, sum2); // 16 sums unrolled
+            buf = unsafe { buf.add(16) };
+            let __v4: u32 = n.wrapping_sub(1);
+            n = __v4;
+            if __v4 == 0 {
                 break;
             }
         }
@@ -162,19 +152,17 @@ extern "C-unwind" fn adler32_z(mut adler: c_ulong, mut buf: *const u8, mut len: 
         while len >= 16 {
             len = len.wrapping_sub(16);
             DO16!(buf, adler, sum2);
-            let __v166: *const u8 = buf;
-            buf = unsafe { __v166.add(16) };
+            buf = unsafe { buf.add(16) };
         }
         loop {
-            let __v176: size_t = len;
-            len = __v176.wrapping_sub(1);
-            if __v176 == 0 {
+            let __v8: size_t = len;
+            len = __v8.wrapping_sub(1);
+            if __v8 == 0 {
                 break;
             }
-            let __v169: *const u8 = buf;
-            buf = unsafe { __v169.add(1) };
-            let __v171: u8 = unsafe { *__v169 };
-            adler = adler.wrapping_add((__v171 as i32) as c_ulong);
+            let __v7: *const u8 = buf;
+            buf = unsafe { __v7.add(1) };
+            adler = adler.wrapping_add(unsafe { (*__v7 as i32) as c_ulong });
             sum2 = sum2.wrapping_add(adler);
         }
         MOD!(adler);
@@ -189,8 +177,11 @@ extern "C-unwind" fn adler32(adler: c_ulong, buf: *const u8, len: u32) -> c_ulon
     adler32_z(adler, buf, len as size_t)
 }
 
-#[cfg(unix)]
+#[cfg(all(not(target_env = "gnu"), unix))]
 type __SlateHoist_adler32_combine_ = off_t;
+
+#[cfg(target_env = "gnu")]
+type __SlateHoist_adler32_combine_ = off64_t;
 
 #[cfg(windows)]
 type __SlateHoist_adler32_combine_ = i64;
@@ -202,32 +193,32 @@ fn adler32_combine_(
 ) -> c_ulong {
     let mut sum1: c_ulong = 0;
     let mut sum2: c_ulong = 0;
-    let mut rem: u32 = 0;
     // for negative len, return invalid adler32 as a clue for debugging
     if len2 < 0 {
-        return 4294967295;
+        return 0xffffffff;
     }
     // the derivation of this formula is left as an exercise for the reader
     MOD63!(len2); // assumes len2 >= 0
-    rem = len2 as u32;
-    sum1 = adler1 & 65535;
+    let rem: u32 = len2 as u32;
+    sum1 = adler1 & 0xffff;
     sum2 = (rem as c_ulong).wrapping_mul(sum1);
     MOD!(sum2);
-    sum1 = sum1.wrapping_add((adler2 & 65535).wrapping_add(65521).wrapping_sub(1));
-    sum2 = sum2.wrapping_add(
-        (adler1 >> 16i32 & 65535)
-            .wrapping_add(adler2 >> 16i32 & 65535)
-            .wrapping_add(65521)
-            .wrapping_sub(rem as c_ulong),
-    );
+    sum1 = sum1.wrapping_add((adler2 & 0xffff).wrapping_add(65521).wrapping_sub(1));
+    sum2 = sum2
+        .wrapping_add(
+            (adler1 >> 16i32 & 0xffff)
+                .wrapping_add(adler2 >> 16i32 & 0xffff)
+                .wrapping_add(65521)
+                .wrapping_sub(rem as c_ulong),
+        );
     if sum1 >= 65521 {
         sum1 = sum1.wrapping_sub(65521);
     }
     if sum1 >= 65521 {
         sum1 = sum1.wrapping_sub(65521);
     }
-    if sum2 >= (131042 as c_ulong) {
-        sum2 = sum2.wrapping_sub((131042 as c_ulong));
+    if sum2 >= (65521u32 as c_ulong) << 1i32 {
+        sum2 = sum2.wrapping_sub((65521u32 as c_ulong) << 1i32);
     }
     if sum2 >= 65521 {
         sum2 = sum2.wrapping_sub(65521);
@@ -236,22 +227,32 @@ fn adler32_combine_(
 }
 
 #[cfg(unix)]
-type __SlateHoist_adler32_combine = off_t;
+type __SlateParam_adler32_combine_2 = off_t;
 
 #[cfg(windows)]
-type __SlateHoist_adler32_combine = i64;
+type __SlateParam_adler32_combine_2 = i64;
 
 #[unsafe(no_mangle)]
 extern "C-unwind" fn adler32_combine(
     adler1: c_ulong,
     adler2: c_ulong,
-    len2: __SlateHoist_adler32_combine,
+    len2: __SlateParam_adler32_combine_2,
 ) -> c_ulong {
-    adler32_combine_(adler1, adler2, len2)
+    #[cfg(not(target_env = "gnu"))]
+    {
+        return adler32_combine_(adler1, adler2, len2);
+    }
+    #[cfg(target_env = "gnu")]
+    {
+        return adler32_combine_(adler1, adler2, len2 as off64_t);
+    }
 }
 
-#[cfg(unix)]
+#[cfg(all(not(target_env = "gnu"), unix))]
 type __SlateHoist_adler32_combine64 = off_t;
+
+#[cfg(target_env = "gnu")]
+type __SlateHoist_adler32_combine64 = off64_t;
 
 #[cfg(windows)]
 type __SlateHoist_adler32_combine64 = i64;

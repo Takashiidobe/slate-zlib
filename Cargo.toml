@@ -1,9 +1,10 @@
+cargo-features = ["profile-rustflags"]
+
 [package]
 name = "slate_zlib"
 version = "0.0.0"
 edition = "2024"
 autobins = false
-
 
 [lib]
 path = "src/lib.rs"
@@ -12,17 +13,23 @@ crate-type = ["rlib"]
 
 [workspace]
 
-[dependencies]
-slate-support = { path = "slate-support" }
-aligned = { path = "aligned" }
-bitint = { path = "bitint" }
-num-complex = { path = "num-complex", default-features = false }
-bitfields = { path = "bitfields" }
+[dependencies.aligned]
+path = "aligned"
 
-[profile.dev]
-overflow-checks = false
-debug-assertions = false
-codegen-units = 256
+[dependencies.bitfields]
+path = "bitfields"
+
+[dependencies.bitint]
+path = "bitint"
+
+[dependencies.num-complex]
+path = "num-complex"
+default-features = false
+
+[dependencies.slate-support]
+path = "slate-support"
+features = ["std"]
+default-features = false
 
 [features]
 fastest = []
@@ -34,3 +41,23 @@ no-gzip = []
 no-vsnprintf = []
 pkzip-bug = []
 zlib-debug = []
+
+[lints.cargo]
+unused_dependencies = "allow"
+
+[profile.dev]
+overflow-checks = false
+debug-assertions = true
+codegen-units = 256
+rustflags = ["-Zub-checks=no"]
+
+[profile.dev.package.slate_zlib]
+codegen-units = 4096
+rustflags = ["-Zub-checks=no", "-Zcodegen-source-order", "-Zhuman-readable-cgu-names", "-Zcross-crate-inline-threshold=never"]
+
+[profile.release]
+incremental = true
+
+[profile.release.package.slate_zlib]
+codegen-units = 4096
+rustflags = ["-Zcodegen-source-order", "-Zhuman-readable-cgu-names", "-Zcross-crate-inline-threshold=never"]

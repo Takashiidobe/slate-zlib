@@ -1,6 +1,8 @@
+
 //! gzread.c -- zlib functions for reading gzip files
 //! Copyright (C) 2004-2026 Mark Adler
 //! For conditions of distribution and use, see copyright notice in zlib.h
+//! values for gz_state how
 macro_rules! inflateInit2 {
     ($strm:expr, $windowBits:expr) => {
         unsafe {
@@ -8,10 +10,16 @@ macro_rules! inflateInit2 {
                 $strm,
                 $windowBits,
                 c"1.3.2.1-motley".as_ptr(),
-                std::mem::size_of::<z_stream_s>() as i32,
+                core::mem::size_of::<z_stream_s>() as i32,
             )
         }
     };
+}
+
+#[cfg(windows)]
+mod __slate_oldnames {
+    #[link(name = "oldnames")]
+    unsafe extern "C" {}
 }
 
 #[cfg(target_os = "macos")]
@@ -34,41 +42,35 @@ unsafe extern "C" {
     fn inflate(arg0: *mut z_stream_s, arg1: i32) -> i32;
     fn inflateEnd(arg0: *mut z_stream_s) -> i32;
     fn inflateReset(arg0: *mut z_stream_s) -> i32;
-    fn inflateInit2_(arg0: *mut z_stream_s, arg1: i32, arg2: *const c_char, arg3: i32) -> i32;
-    fn gz_error(arg0: *mut __SlateRecord_gzguts_h_203, arg1: i32, arg2: *const c_char);
+    fn inflateInit2_(
+        arg0: *mut z_stream_s,
+        arg1: i32,
+        arg2: *const c_char,
+        arg3: i32,
+    ) -> i32;
+    fn gz_error(arg0: *mut __SlateRecord_gzguts_h_170, arg1: i32, arg2: *const c_char);
     fn gz_intmax() -> u32;
-}
-
-#[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
-unsafe extern "C" {
-    fn memchr(arg0: *const (), arg1: i32, arg2: size_t) -> *mut ();
-    fn memcpy(arg0: *mut (), arg1: *const (), arg2: size_t) -> *mut ();
 }
 
 #[cfg(all(target_arch = "arm", windows))]
 unsafe extern "C" {
+    fn memchr(arg0: *const (), arg1: i32, arg2: size_t) -> *mut ();
     fn strerror(arg0: i32) -> *mut c_char;
-}
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "android",
-    all(target_arch = "arm", windows)
-))]
-unsafe extern "C" {
-    fn malloc(arg0: size_t) -> *mut ();
     fn free(arg0: *mut ());
+    fn malloc(arg0: size_t) -> *mut ();
 }
 
 use core::ffi::c_char;
 #[cfg(all(not(target_os = "macos"), target_pointer_width = "64", unix))]
 use core::ffi::c_long;
 use core::ffi::c_ulong;
-#[cfg(unix)]
+#[cfg(target_env = "gnu")]
+use slate_support::off64_t;
+#[cfg(all(not(target_env = "gnu"), unix))]
 use slate_support::off_t;
 use slate_support::ptrdiff_t;
 use slate_support::size_t;
-#[cfg(any(all(target_pointer_width = "32", unix), target_os = "macos"))]
+#[cfg(target_os = "macos")]
 use slate_support::ssize_t;
 
 #[repr(C)]
@@ -94,20 +96,26 @@ struct z_stream_s {
     reserved: c_ulong,
 }
 
+// for initializing zalloc, zfree, opaque
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct gzFile_s {
     have: u32,
     next: *mut u8,
-    #[cfg(unix)]
+    #[cfg(all(not(target_env = "gnu"), unix))]
     pos: off_t,
+    #[cfg(target_env = "gnu")]
+    pos: off64_t,
     #[cfg(windows)]
     pos: i64,
 }
 
+// look for a gzip header
+// copy input directly
+// decompress a gzip stream
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct __SlateRecord_gzguts_h_203 {
+struct __SlateRecord_gzguts_h_170 {
     x: gzFile_s,
     mode: i32,
     fd: i32,
@@ -120,8 +128,10 @@ struct __SlateRecord_gzguts_h_203 {
     junk: i32,
     how: i32,
     again: i32,
-    #[cfg(unix)]
+    #[cfg(all(not(target_env = "gnu"), unix))]
     start: off_t,
+    #[cfg(target_env = "gnu")]
+    start: off64_t,
     #[cfg(windows)]
     start: i64,
     eof: i32,
@@ -129,8 +139,10 @@ struct __SlateRecord_gzguts_h_203 {
     level: i32,
     strategy: i32,
     reset: i32,
-    #[cfg(unix)]
+    #[cfg(all(not(target_env = "gnu"), unix))]
     skip: off_t,
+    #[cfg(target_env = "gnu")]
+    skip: off64_t,
     #[cfg(windows)]
     skip: i64,
     err: i32,
@@ -140,26 +152,28 @@ struct __SlateRecord_gzguts_h_203 {
 
 #[cfg(all(not(target_os = "macos"), unix))]
 use slate_support::close;
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    all(not(target_arch = "arm"), windows)
-))]
-use slate_support::free;
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    all(not(target_arch = "arm"), windows)
-))]
-use slate_support::malloc;
-#[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
-use slate_support::memchr;
-#[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
-use slate_support::memcpy;
 #[cfg(all(not(target_os = "macos"), unix))]
 use slate_support::read;
+#[cfg(any(unix, not(target_arch = "arm")))]
+use slate_support::memchr;
+#[cfg(target_os = "freebsd")]
+use slate_support::memcpy;
 #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
 use slate_support::strerror;
+#[cfg(any(unix, not(target_arch = "arm")))]
+use slate_support::malloc;
+
+#[cfg(all(target_arch = "aarch64", target_os = "freebsd"))]
+core::arch::global_asm!(".symver __qsort_r_compat, qsort_r@FBSD_1.0");
+
+#[cfg(all(target_arch = "x86_64", target_os = "freebsd"))]
+core::arch::global_asm!(
+    ".symver __qsort_r_compat, qsort_r@FBSD_1.0",
+    options(att_syntax),
+);
+
+#[cfg(any(unix, not(target_arch = "arm")))]
+use slate_support::free;
 
 /// Use read() to load a buffer -- return -1 on error, otherwise 0.  Read from
 /// state->fd, and update state->eof, state->err, and state->msg as appropriate.
@@ -171,17 +185,18 @@ use slate_support::strerror;
 /// no data has been read. Either way, state->again is set true to indicate a
 /// non-blocking event. If errno is non-zero on return, then there was an error
 /// signaled from read().  *have is set to the number of bytes read.
-fn gz_load(state: *mut __SlateRecord_gzguts_h_203, buf: *mut u8, len: u32, have: *mut u32) -> i32 {
+fn gz_load(
+    state: *mut __SlateRecord_gzguts_h_170,
+    buf: *mut u8,
+    len: u32,
+    have: *mut u32,
+) -> i32 {
     let mut ret: i32 = 0;
     let mut get: u32 = 0;
-    let max: u32 = 1073741824u32;
+    let max: u32 = ((-1i32 as u32) >> 2i32).wrapping_add(1);
     unsafe {
         (*state).again = 0;
-    }
-    unsafe {
         *slate_support::errno_location() = 0;
-    }
-    unsafe {
         *have = 0;
     }
     loop {
@@ -189,66 +204,53 @@ fn gz_load(state: *mut __SlateRecord_gzguts_h_203, buf: *mut u8, len: u32, have:
         if get > max {
             get = max;
         }
-        #[cfg(target_os = "macos")]
-        {
-            ret = (unsafe {
-                read(
-                    (*state).fd,
-                    buf.offset(*have as isize) as *mut (),
-                    get as size_t,
-                )
-            }) as i32;
-        }
         #[cfg(all(not(target_os = "macos"), target_pointer_width = "64", unix))]
         {
-            ret = (unsafe {
-                read(
+            ret = unsafe {
+                (read(
                     (*state).fd as i32,
-                    (buf.offset(*have as isize) as *mut ()) as *mut core::ffi::c_void,
+                    (buf.add(*have as usize) as *mut ()) as *mut core::ffi::c_void,
                     (get as size_t) as usize,
-                ) as c_long
-            }) as i32;
+                ) as c_long) as i32
+            };
         }
-        #[cfg(windows)]
+        #[cfg(target_os = "macos")]
         {
-            ret = unsafe { read((*state).fd, buf.offset(*have as isize) as *mut (), get) };
+            ret = unsafe {
+                read((*state).fd, buf.add(*have as usize) as *mut (), get as size_t)
+                    as i32
+            };
         }
         #[cfg(all(target_pointer_width = "32", unix))]
         {
-            ret = (unsafe {
-                read(
+            ret = unsafe {
+                (read(
                     (*state).fd as i32,
-                    (buf.offset(*have as isize) as *mut ()) as *mut core::ffi::c_void,
+                    (buf.add(*have as usize) as *mut ()) as *mut core::ffi::c_void,
                     (get as size_t) as usize,
-                ) as i32
-            }) as i32;
+                ) as i32) as i32
+            };
+        }
+        #[cfg(windows)]
+        {
+            ret = unsafe { read((*state).fd, buf.add(*have as usize) as *mut (), get) };
         }
         if ret <= 0 {
             break;
         }
-        let __v2: u32 = unsafe { *have };
         unsafe {
-            *have = __v2.wrapping_add(ret as u32);
+            *have = (*have).wrapping_add(ret as u32);
         }
         if (unsafe { *have }) >= len {
             break;
         }
     }
     if ret < 0 {
-        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-        let __v4: bool = (unsafe { *slate_support::errno_location() })
-            == (slate_support::EAGAIN as i32)
-            || (unsafe { *slate_support::errno_location() }) == 35;
-        #[cfg(not(any(unix, target_arch = "arm")))]
-        let __v4: bool = (unsafe { *slate_support::errno_location() })
-            == (slate_support::EAGAIN as i32)
-            || (unsafe { *slate_support::errno_location() }) == (slate_support::EWOULDBLOCK as i32);
-        #[cfg(all(target_arch = "arm", windows))]
-        let __v4: bool = (unsafe { *slate_support::errno_location() }) == 11
-            || (unsafe { *slate_support::errno_location() }) == 140;
-        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        #[cfg(any(target_os = "android", target_os = "linux"))]
         {
-            if __v4 {
+            if (unsafe { *slate_support::errno_location() })
+                == (slate_support::EAGAIN as i32)
+                || (unsafe { *slate_support::errno_location() }) == 11 {
                 unsafe {
                     (*state).again = 1;
                 }
@@ -257,11 +259,37 @@ fn gz_load(state: *mut __SlateRecord_gzguts_h_203, buf: *mut u8, len: u32, have:
                 }
             }
         }
-        #[cfg(any(target_os = "linux", target_os = "android"))]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         {
-            if (unsafe { *slate_support::errno_location() }) == (slate_support::EAGAIN as i32)
-                || (unsafe { *slate_support::errno_location() }) == 11
-            {
+            if (unsafe { *slate_support::errno_location() })
+                == (slate_support::EAGAIN as i32)
+                || (unsafe { *slate_support::errno_location() }) == 35 {
+                unsafe {
+                    (*state).again = 1;
+                }
+                if (unsafe { *have }) != 0 {
+                    return 0;
+                }
+            }
+        }
+        #[cfg(not(any(unix, target_arch = "arm")))]
+        {
+            if (unsafe { *slate_support::errno_location() })
+                == (slate_support::EAGAIN as i32)
+                || (unsafe { *slate_support::errno_location() })
+                    == (slate_support::EWOULDBLOCK as i32) {
+                unsafe {
+                    (*state).again = 1;
+                }
+                if (unsafe { *have }) != 0 {
+                    return 0;
+                }
+            }
+        }
+        #[cfg(all(target_arch = "arm", windows))]
+        {
+            if (unsafe { *slate_support::errno_location() }) == 11
+                || (unsafe { *slate_support::errno_location() }) == 140 {
                 unsafe {
                     (*state).again = 1;
                 }
@@ -288,9 +316,9 @@ fn gz_load(state: *mut __SlateRecord_gzguts_h_203, buf: *mut u8, len: u32, have:
 /// If strm->avail_in != 0, then the current data is moved to the beginning of
 /// the input buffer, and then the remainder of the buffer is loaded with the
 /// available data from the input file.
-fn gz_avail(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
+fn gz_avail(state: *mut __SlateRecord_gzguts_h_170) -> i32 {
     let mut got: u32 = 0;
-    let strm: *mut z_stream_s = unsafe { std::ptr::addr_of_mut!((*state).strm) };
+    let strm: *mut z_stream_s = unsafe { core::ptr::addr_of_mut!((*state).strm) };
     if (unsafe { (*state).err }) != 0 && (unsafe { (*state).err }) != -5 {
         return -1;
     }
@@ -298,39 +326,37 @@ fn gz_avail(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
         if (unsafe { (*strm).avail_in }) != 0 {
             // copy what's there to the start
             let mut p: *mut u8 = unsafe { (*state).r#in };
-            let mut q: *const u8 = (unsafe { (*strm).next_in }) as *const u8;
+            let mut q: *const u8 = unsafe { (*strm).next_in as *const u8 };
             if q != (p as *const u8) {
                 let mut n: u32 = unsafe { (*strm).avail_in };
                 loop {
                     let __v0: *const u8 = q;
                     q = unsafe { __v0.add(1) };
-                    let __v2: *mut u8 = p;
-                    p = unsafe { __v2.add(1) };
+                    let __v1: *mut u8 = p;
+                    p = unsafe { __v1.add(1) };
                     unsafe {
-                        *__v2 = *__v0;
+                        *__v1 = *__v0;
                     }
-                    let __v6: u32 = n.wrapping_sub(1);
-                    n = __v6;
-                    if __v6 == 0 {
+                    let __v3: u32 = n.wrapping_sub(1);
+                    n = __v3;
+                    if __v3 == 0 {
                         break;
                     }
                 }
             }
         }
-        if gz_load(
-            state,
-            unsafe { unsafe { (*state).r#in }.offset((*strm).avail_in as isize) },
-            unsafe { (*state).size }.wrapping_sub(unsafe { (*strm).avail_in }),
-            std::ptr::addr_of_mut!(got),
-        ) == -1
-        {
+        if (unsafe {
+            gz_load(
+                state,
+                (*state).r#in.add((*strm).avail_in as usize),
+                (*state).size.wrapping_sub((*strm).avail_in),
+                core::ptr::addr_of_mut!(got),
+            )
+        }) == -1 {
             return -1;
         }
-        let __v8: u32 = unsafe { (*strm).avail_in };
         unsafe {
-            (*strm).avail_in = __v8.wrapping_add(got);
-        }
-        unsafe {
+            (*strm).avail_in = (*strm).avail_in.wrapping_add(got);
             (*strm).next_in = (*state).r#in;
         }
     }
@@ -346,63 +372,32 @@ fn gz_avail(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
 /// case, all further file reads will be directly to either the output buffer or
 /// a user buffer.  If decompressing, the inflate state will be initialized.
 /// gz_look() will return 0 on success or -1 on failure.
-fn gz_look(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
-    let strm: *mut z_stream_s = unsafe { std::ptr::addr_of_mut!((*state).strm) };
+fn gz_look(state: *mut __SlateRecord_gzguts_h_170) -> i32 {
+    let strm: *mut z_stream_s = unsafe { core::ptr::addr_of_mut!((*state).strm) };
     // allocate read buffers and inflate memory
     if (unsafe { (*state).size }) == 0 {
         // allocate buffers
         unsafe {
-            #[cfg(any(
-                target_os = "linux",
-                target_os = "freebsd",
-                all(not(target_arch = "arm"), windows)
-            ))]
+            #[cfg(any(unix, not(target_arch = "arm")))]
             {
-                (*state).r#in = (malloc(((*state).want as size_t) as usize) as *mut ()) as *mut u8;
+                (*state).r#in = (malloc(((*state).want as size_t) as usize) as *mut ())
+                    as *mut u8;
+                (*state).out = (malloc((((*state).want << 1i32) as size_t) as usize)
+                    as *mut ()) as *mut u8;
             }
-            #[cfg(any(
-                target_os = "macos",
-                target_os = "android",
-                all(target_arch = "arm", windows)
-            ))]
+            #[cfg(all(target_arch = "arm", windows))]
             {
                 (*state).r#in = malloc((*state).want as size_t) as *mut u8;
-            }
-        }
-        unsafe {
-            #[cfg(any(
-                target_os = "linux",
-                target_os = "freebsd",
-                all(not(target_arch = "arm"), windows)
-            ))]
-            {
-                (*state).out =
-                    (malloc((((*state).want << 1i32) as size_t) as usize) as *mut ()) as *mut u8;
-            }
-            #[cfg(any(
-                target_os = "macos",
-                target_os = "android",
-                all(target_arch = "arm", windows)
-            ))]
-            {
                 (*state).out = malloc(((*state).want << 1i32) as size_t) as *mut u8;
             }
         }
-        if unsafe { (*state).r#in }.is_null() || unsafe { (*state).out }.is_null() {
-            #[cfg(any(
-                target_os = "linux",
-                target_os = "freebsd",
-                all(not(target_arch = "arm"), windows)
-            ))]
+        if unsafe { (*state).r#in.is_null() || (*state).out.is_null() } {
+            #[cfg(any(unix, not(target_arch = "arm")))]
             {
                 unsafe { free(((*state).out as *mut ()) as *mut core::ffi::c_void) };
                 unsafe { free(((*state).r#in as *mut ()) as *mut core::ffi::c_void) };
             }
-            #[cfg(any(
-                target_os = "macos",
-                target_os = "android",
-                all(target_arch = "arm", windows)
-            ))]
+            #[cfg(all(target_arch = "arm", windows))]
             {
                 unsafe { free((*state).out as *mut ()) };
                 unsafe { free((*state).r#in as *mut ()) };
@@ -416,35 +411,21 @@ fn gz_look(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
         // allocate inflate memory
         unsafe {
             (*state).strm.zalloc = None;
-        }
-        unsafe {
             (*state).strm.zfree = None;
-        }
-        unsafe {
-            (*state).strm.opaque = std::ptr::null_mut::<()>();
-        }
-        unsafe {
+            (*state).strm.opaque = core::ptr::null_mut::<()>();
             (*state).strm.avail_in = 0;
+            (*state).strm.next_in = core::ptr::null_mut::<u8>();
         }
-        unsafe {
-            (*state).strm.next_in = std::ptr::null_mut::<u8>();
-        }
-        if inflateInit2!(unsafe { std::ptr::addr_of_mut!((*state).strm) }, 31i32) != 0 {
+        if (unsafe {
+            inflateInit2!(core::ptr::addr_of_mut!((*state).strm), 15i32 + 16i32)
+        }) != 0 {
             // gunzip
-            #[cfg(any(
-                target_os = "linux",
-                target_os = "freebsd",
-                all(not(target_arch = "arm"), windows)
-            ))]
+            #[cfg(any(unix, not(target_arch = "arm")))]
             {
                 unsafe { free(((*state).out as *mut ()) as *mut core::ffi::c_void) };
                 unsafe { free(((*state).r#in as *mut ()) as *mut core::ffi::c_void) };
             }
-            #[cfg(any(
-                target_os = "macos",
-                target_os = "android",
-                all(target_arch = "arm", windows)
-            ))]
+            #[cfg(all(target_arch = "arm", windows))]
             {
                 unsafe { free((*state).out as *mut ()) };
                 unsafe { free((*state).r#in as *mut ()) };
@@ -463,11 +444,7 @@ fn gz_look(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
         unsafe { inflateReset(strm) };
         unsafe {
             (*state).how = 2;
-        }
-        unsafe {
             (*state).junk = ((*state).junk != -1) as i32;
-        }
-        unsafe {
             (*state).direct = 0;
         }
         return 0;
@@ -481,8 +458,7 @@ fn gz_look(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
         return -1;
     }
     if (unsafe { (*strm).avail_in }) == 0
-        || (unsafe { (*state).again }) != 0 && (unsafe { (*strm).avail_in }) < 4
-    {
+        || (unsafe { (*state).again }) != 0 && (unsafe { (*strm).avail_in }) < 4 {
         return 0;
     }
     // if non-blocking input stalled before getting four bytes, then
@@ -491,19 +467,14 @@ fn gz_look(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
     // consistent with a gzip header, then go look for the first gzip member,
     // otherwise proceed to copy the input transparently
     if (unsafe { (*strm).avail_in }) > 3
-        && ((unsafe { *unsafe { (*strm).next_in }.add(0) }) as i32) == 31
-        && ((unsafe { *unsafe { (*strm).next_in }.add(1) }) as i32) == 139
-        && ((unsafe { *unsafe { (*strm).next_in }.add(2) }) as i32) == 8
-        && ((unsafe { *unsafe { (*strm).next_in }.add(3) }) as i32) < 32
-    {
+        && (unsafe { *(*strm).next_in.add(0) as i32 }) == 31
+        && (unsafe { *(*strm).next_in.add(1) as i32 }) == 139
+        && (unsafe { *(*strm).next_in.add(2) as i32 }) == 8
+        && (unsafe { *(*strm).next_in.add(3) as i32 }) < 32 {
         unsafe { inflateReset(strm) };
         unsafe {
             (*state).how = 2;
-        }
-        unsafe {
             (*state).junk = 1;
-        }
-        unsafe {
             (*state).direct = 0;
         }
         return 0;
@@ -514,20 +485,21 @@ fn gz_look(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
     unsafe {
         (*state).x.next = (*state).out;
     }
-    #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+    #[cfg(any(unix, not(target_arch = "arm")))]
     {
         unsafe {
-            std::ptr::copy_nonoverlapping(
-                (((*strm).next_in as *const ()) as *const core::ffi::c_void) as *const u8,
+            core::ptr::copy_nonoverlapping(
+                (((*strm).next_in as *const ()) as *const core::ffi::c_void)
+                    as *const u8,
                 (((*state).x.next as *mut ()) as *mut core::ffi::c_void) as *mut u8,
                 (((*strm).avail_in as size_t) as usize) as usize,
             )
         };
     }
-    #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+    #[cfg(all(target_arch = "arm", windows))]
     {
         unsafe {
-            std::ptr::copy_nonoverlapping(
+            core::ptr::copy_nonoverlapping(
                 ((*strm).next_in as *const ()) as *const u8,
                 ((*state).x.next as *mut ()) as *mut u8,
                 ((*strm).avail_in as size_t) as usize,
@@ -536,11 +508,7 @@ fn gz_look(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
     }
     unsafe {
         (*state).x.have = (*strm).avail_in;
-    }
-    unsafe {
         (*strm).avail_in = 0;
-    }
-    unsafe {
         (*state).how = 1;
     }
     0
@@ -554,16 +522,14 @@ fn gz_look(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
 /// complete the gzip member, then an unexpected end of file error is raised.
 /// If there is no more input, but state->again is true, then EOF has not been
 /// reached, and no error is raised.
-fn gz_decomp(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
+fn gz_decomp(state: *mut __SlateRecord_gzguts_h_170) -> i32 {
     let mut ret: i32 = 0;
-    let mut had: u32 = 0;
-    let strm: *mut z_stream_s = unsafe { std::ptr::addr_of_mut!((*state).strm) };
+    let strm: *mut z_stream_s = unsafe { core::ptr::addr_of_mut!((*state).strm) };
     // fill output buffer up to end of deflate stream
-    had = unsafe { (*strm).avail_out };
+    let had: u32 = unsafe { (*strm).avail_out };
     loop {
         // get more input for inflate()
-        let __v0: bool = (unsafe { (*strm).avail_in }) == 0 && gz_avail(state) == -1;
-        if __v0 {
+        if (unsafe { (*strm).avail_in }) == 0 && gz_avail(state) == -1 {
             ret = unsafe { (*state).err };
             break;
         }
@@ -579,8 +545,7 @@ fn gz_decomp(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
             unsafe {
                 (*state).junk = 0;
             }
-        }
-        // any decompressed data marks this as a real gzip stream
+        } // any decompressed data marks this as a real gzip stream
         if ret == -2 || ret == 2 {
             unsafe {
                 gz_error(
@@ -601,27 +566,23 @@ fn gz_decomp(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
                 // trailing garbage is ok
                 unsafe {
                     (*strm).avail_in = 0;
-                }
-                unsafe {
                     (*state).eof = 1;
-                }
-                unsafe {
                     (*state).how = 0;
                 }
                 ret = 0;
-                break;
+            } else {
+                unsafe {
+                    gz_error(
+                        state,
+                        -3i32,
+                        (if (*strm).msg.is_null() {
+                            c"compressed data error".as_ptr() as *mut c_char
+                        } else {
+                            (*strm).msg
+                        }) as *const c_char,
+                    )
+                };
             }
-            unsafe {
-                gz_error(
-                    state,
-                    -3i32,
-                    (if unsafe { (*strm).msg }.is_null() {
-                        c"compressed data error".as_ptr() as *mut c_char
-                    } else {
-                        (*strm).msg
-                    }) as *const c_char,
-                )
-            };
             break;
         }
         if !((unsafe { (*strm).avail_out }) != 0 && ret != 1) {
@@ -631,16 +592,12 @@ fn gz_decomp(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
     // update available output
     unsafe {
         (*state).x.have = had.wrapping_sub((*strm).avail_out);
-    }
-    unsafe {
-        (*state).x.next = unsafe { (*strm).next_out }.offset(-((*state).x.have as isize));
+        (*state).x.next = (*strm).next_out.sub((*state).x.have as usize);
     }
     // if the gzip stream completed successfully, look for another
     if ret == 1 {
         unsafe {
             (*state).junk = 0;
-        }
-        unsafe {
             (*state).how = 0;
         }
         return 0;
@@ -655,30 +612,29 @@ fn gz_decomp(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
 /// looked for to determine whether to copy or decompress.  Returns -1 on error,
 /// otherwise 0.  gz_fetch() will leave state->how as COPY or GZIP unless the
 /// end of the input file has been reached and all data has been processed.
-fn gz_fetch(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
-    let strm: *mut z_stream_s = unsafe { std::ptr::addr_of_mut!((*state).strm) };
+fn gz_fetch(state: *mut __SlateRecord_gzguts_h_170) -> i32 {
+    let strm: *mut z_stream_s = unsafe { core::ptr::addr_of_mut!((*state).strm) };
     loop {
         match unsafe { (*state).how } {
             0 => {
                 if gz_look(state) == -1 {
                     return -1;
-                }
-                // -> LOOK, COPY (only if never GZIP), or GZIP
+                } // -> LOOK, COPY (only if never GZIP), or GZIP
                 if (unsafe { (*state).how }) == 0 {
                     return 0;
                 }
             }
             1 => {
-                if gz_load(
-                    state,
-                    unsafe { (*state).out },
-                    (unsafe { (*state).size }) << 1i32,
-                    unsafe { std::ptr::addr_of_mut!((*state).x.have) },
-                ) == -1
-                {
+                if (unsafe {
+                    gz_load(
+                        state,
+                        (*state).out,
+                        (*state).size << 1i32,
+                        core::ptr::addr_of_mut!((*state).x.have),
+                    )
+                }) == -1 {
                     return -1;
-                }
-                // -> COPY
+                } // -> COPY
                 unsafe {
                     (*state).x.next = (*state).out;
                 }
@@ -687,8 +643,7 @@ fn gz_fetch(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
             2 => {
                 unsafe {
                     (*strm).avail_out = (*state).size << 1i32;
-                }
-                // -> GZIP or LOOK (if end of gzip stream)
+                } // -> GZIP or LOOK (if end of gzip stream)
                 unsafe {
                     (*strm).next_out = (*state).out;
                 }
@@ -702,8 +657,7 @@ fn gz_fetch(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
             }
         }
         if !((unsafe { (*state).x.have }) == 0
-            && ((unsafe { (*state).eof }) == 0 || (unsafe { (*strm).avail_in }) != 0))
-        {
+            && ((unsafe { (*state).eof }) == 0 || (unsafe { (*strm).avail_in }) != 0)) {
             break;
         }
     }
@@ -712,71 +666,69 @@ fn gz_fetch(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
 
 /// Skip state->skip (> 0) uncompressed bytes of output.  Return -1 on error, 0
 /// on success.
-fn gz_skip(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
-    let mut n: u32 = 0;
+fn gz_skip(state: *mut __SlateRecord_gzguts_h_170) -> i32 {
     // skip over len bytes or reach end-of-file, whichever comes first
     loop {
         // skip over whatever is in output buffer
         if (unsafe { (*state).x.have }) != 0 {
-            #[cfg(unix)]
-            {
-                n = if GT_OFF!(unsafe { (*state).x.have })
-                    || ((unsafe { (*state).x.have }) as off_t) > unsafe { (*state).skip }
-                {
-                    (unsafe { (*state).skip }) as u32
+            #[cfg(all(not(target_env = "gnu"), unix))]
+            let __v0: bool = (core::mem::size_of::<i32>() as size_t)
+                == (core::mem::size_of::<off_t>() as size_t)
+                && unsafe { (*state).x.have > gz_intmax() };
+            #[cfg(all(not(target_env = "gnu"), unix))]
+            let n: u32 = unsafe {
+                if __v0 || ((*state).x.have as off_t) > (*state).skip {
+                    (*state).skip as u32
                 } else {
-                    unsafe { (*state).x.have }
-                };
-            }
+                    (*state).x.have
+                }
+            };
+            #[cfg(target_env = "gnu")]
+            let __v1: bool = (core::mem::size_of::<i32>() as size_t)
+                == (core::mem::size_of::<off64_t>() as size_t)
+                && unsafe { (*state).x.have > gz_intmax() };
+            #[cfg(target_env = "gnu")]
+            let n: u32 = unsafe {
+                if __v1 || ((*state).x.have as off64_t) > (*state).skip {
+                    (*state).skip as u32
+                } else {
+                    (*state).x.have
+                }
+            };
             #[cfg(windows)]
-            {
-                n = if GT_OFF!(unsafe { (*state).x.have })
-                    || ((unsafe { (*state).x.have }) as i64) > unsafe { (*state).skip }
-                {
-                    (unsafe { (*state).skip }) as u32
+            let __v2: bool = (core::mem::size_of::<i32>() as size_t)
+                == (core::mem::size_of::<i64>() as size_t)
+                && unsafe { (*state).x.have > gz_intmax() };
+            #[cfg(windows)]
+            let n: u32 = unsafe {
+                if __v2 || ((*state).x.have as i64) > (*state).skip {
+                    (*state).skip as u32
                 } else {
-                    unsafe { (*state).x.have }
-                };
-            }
-            let __v2: u32 = unsafe { (*state).x.have };
-            unsafe {
-                (*state).x.have = __v2.wrapping_sub(n);
-            }
-            let __v5: *mut u8 = unsafe { (*state).x.next };
-            unsafe {
-                (*state).x.next = __v5.add(n as usize);
-            }
-            unsafe {
-                #[cfg(all(target_pointer_width = "64", unix))]
-                {
-                    (*state).x.pos = (*state).x.pos + (n as off_t);
+                    (*state).x.have
                 }
-                #[cfg(all(target_pointer_width = "32", unix))]
+            };
+            unsafe {
+                (*state).x.have = (*state).x.have.wrapping_sub(n);
+                (*state).x.next = (*state).x.next.add(n as usize);
+                #[cfg(all(not(target_env = "gnu"), unix))]
                 {
-                    (*state).x.pos =
-                        ((*state).x.pos as c_ulong).wrapping_add(n as c_ulong) as off_t;
+                    (*state).x.pos += n as off_t;
+                    (*state).skip -= n as off_t;
+                }
+                #[cfg(target_env = "gnu")]
+                {
+                    (*state).x.pos += n as off64_t;
+                    (*state).skip -= n as off64_t;
                 }
                 #[cfg(windows)]
                 {
-                    (*state).x.pos = (*state).x.pos + (n as i64);
-                }
-            }
-            unsafe {
-                #[cfg(all(target_pointer_width = "64", unix))]
-                {
-                    (*state).skip = (*state).skip - (n as off_t);
-                }
-                #[cfg(all(target_pointer_width = "32", unix))]
-                {
-                    (*state).skip = ((*state).skip as c_ulong).wrapping_sub(n as c_ulong) as off_t;
-                }
-                #[cfg(windows)]
-                {
-                    (*state).skip = (*state).skip - (n as i64);
+                    (*state).x.pos += n as i64;
+                    (*state).skip -= n as i64;
                 }
             }
         } else {
-            if (unsafe { (*state).eof }) != 0 && (unsafe { (*state).strm.avail_in }) == 0 {
+            if (unsafe { (*state).eof }) != 0
+                && (unsafe { (*state).strm.avail_in }) == 0 {
                 break;
             } else {
                 // get more output, looking for header if required
@@ -784,8 +736,7 @@ fn gz_skip(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
                     return -1;
                 }
             }
-        }
-        // output buffer empty -- return if we're at the end of the input
+        } // output buffer empty -- return if we're at the end of the input
         // need more data to skip -- load up output buffer
         if (unsafe { (*state).skip }) == 0 {
             break;
@@ -800,8 +751,11 @@ fn gz_skip(state: *mut __SlateRecord_gzguts_h_203) -> i32 {
 /// that case to determine which. If there was an error, but some uncompressed
 /// bytes were read before the error, then that count is returned. The error is
 /// still recorded, and so is deferred until the next call.
-fn gz_read(state: *mut __SlateRecord_gzguts_h_203, mut buf: *mut (), mut len: size_t) -> size_t {
-    // get len bytes to buf, or less than len if at the end
+fn gz_read(
+    state: *mut __SlateRecord_gzguts_h_170,
+    mut buf: *mut (),
+    mut len: size_t,
+) -> size_t {
     let mut got: size_t = 0;
     let mut n: u32 = 0;
     let mut err: i32 = 0;
@@ -810,14 +764,16 @@ fn gz_read(state: *mut __SlateRecord_gzguts_h_203, mut buf: *mut (), mut len: si
         return 0;
     }
     // process a skip request
-    let __v0: bool = (unsafe { (*state).skip }) != 0 && gz_skip(state) == -1;
-    if __v0 {
+    if (unsafe { (*state).skip }) != 0 && gz_skip(state) == -1 {
         return 0;
     }
-    '__slate_break_7: loop {
-        '__slate_continue_7: {
+    // get len bytes to buf, or less than len if at the end
+    got = 0;
+    err = 0;
+    '__slate_break_0: loop {
+        '__slate_continue_0: {
             // set n to the maximum amount of len that fits in an unsigned int
-            n = 4294967295u32;
+            n = -1i32 as u32;
             #[cfg(target_pointer_width = "64")]
             {
                 if (n as size_t) > len {
@@ -835,10 +791,10 @@ fn gz_read(state: *mut __SlateRecord_gzguts_h_203, mut buf: *mut (), mut len: si
                 if (unsafe { (*state).x.have }) < n {
                     n = unsafe { (*state).x.have };
                 }
-                #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+                #[cfg(any(unix, not(target_arch = "arm")))]
                 {
                     unsafe {
-                        std::ptr::copy_nonoverlapping(
+                        core::ptr::copy_nonoverlapping(
                             (((*state).x.next as *const ()) as *const core::ffi::c_void)
                                 as *const u8,
                             (buf as *mut core::ffi::c_void) as *mut u8,
@@ -846,50 +802,49 @@ fn gz_read(state: *mut __SlateRecord_gzguts_h_203, mut buf: *mut (), mut len: si
                         )
                     };
                 }
-                #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+                #[cfg(all(target_arch = "arm", windows))]
                 {
                     unsafe {
-                        std::ptr::copy_nonoverlapping(
+                        core::ptr::copy_nonoverlapping(
                             ((*state).x.next as *const ()) as *const u8,
                             buf as *mut u8,
                             (n as size_t) as usize,
                         )
                     };
                 }
-                let __v2: *mut u8 = unsafe { (*state).x.next };
                 unsafe {
-                    (*state).x.next = __v2.add(n as usize);
-                }
-                let __v5: u32 = unsafe { (*state).x.have };
-                unsafe {
-                    (*state).x.have = __v5.wrapping_sub(n);
+                    (*state).x.next = (*state).x.next.add(n as usize);
+                    (*state).x.have = (*state).x.have.wrapping_sub(n);
                 }
                 if (unsafe { (*state).err }) != 0 {
                     err = -1;
-                }
-            // caught deferred error from gz_fetch()
+                } // caught deferred error from gz_fetch()
             } else {
-                if (unsafe { (*state).eof }) != 0 && (unsafe { (*state).strm.avail_in }) == 0 {
-                    break '__slate_break_7;
+                if (unsafe { (*state).eof }) != 0
+                    && (unsafe { (*state).strm.avail_in }) == 0 {
+                    break '__slate_break_0;
                 } else {
-                    if (unsafe { (*state).how }) == 0 || n < (unsafe { (*state).size }) << 1i32 {
+                    if (unsafe { (*state).how }) == 0
+                        || n < (unsafe { (*state).size }) << 1i32 {
                         // get more output, looking for header if required
                         if gz_fetch(state) == -1 && (unsafe { (*state).x.have }) == 0 {
                             err = -1;
-                        }
-                        // if state->x.have != 0, error will be caught after copy
-                        break '__slate_continue_7; // no progress yet -- go back to copy above
+                        } // if state->x.have != 0, error will be caught after copy
+                        break '__slate_continue_0; // no progress yet -- go back to copy above
                         // the copy above assures that we will leave with space in the
                         // output buffer, allowing at least one gzungetc() to succeed
                     } else {
                         if (unsafe { (*state).how }) == 1 {
-                            err = gz_load(state, buf as *mut u8, n, std::ptr::addr_of_mut!(n));
+                            err = gz_load(
+                                state,
+                                buf as *mut u8,
+                                n,
+                                core::ptr::addr_of_mut!(n),
+                            );
                         } else {
                             // state->how == GZIP
                             unsafe {
                                 (*state).strm.avail_out = n;
-                            }
-                            unsafe {
                                 (*state).strm.next_out = buf as *mut u8;
                             }
                             err = gz_decomp(state);
@@ -900,8 +855,7 @@ fn gz_read(state: *mut __SlateRecord_gzguts_h_203, mut buf: *mut (), mut len: si
                         }
                     }
                 }
-            }
-            // output buffer empty -- return if we're at the end of the input
+            } // output buffer empty -- return if we're at the end of the input
             // need output data -- for small len or new stream load up our output
             // buffer, so that gzgetc() can be fast
             // large len -- read directly into user buffer
@@ -909,21 +863,20 @@ fn gz_read(state: *mut __SlateRecord_gzguts_h_203, mut buf: *mut (), mut len: si
             // large len -- decompress directly into user buffer
             // update progress
             len = len.wrapping_sub(n as size_t);
-            buf = (unsafe { (buf as *mut c_char).add(n as usize) }) as *mut ();
+            buf = unsafe { (buf as *mut c_char).add(n as usize) as *mut () };
             got = got.wrapping_add(n as size_t);
             unsafe {
-                #[cfg(all(target_pointer_width = "64", unix))]
+                #[cfg(all(not(target_env = "gnu"), unix))]
                 {
-                    (*state).x.pos = (*state).x.pos + (n as off_t);
+                    (*state).x.pos += n as off_t;
                 }
-                #[cfg(all(target_pointer_width = "32", unix))]
+                #[cfg(target_env = "gnu")]
                 {
-                    (*state).x.pos =
-                        ((*state).x.pos as c_ulong).wrapping_add(n as c_ulong) as off_t;
+                    (*state).x.pos += n as off64_t;
                 }
                 #[cfg(windows)]
                 {
-                    (*state).x.pos = (*state).x.pos + (n as i64);
+                    (*state).x.pos += n as i64;
                 }
             }
         }
@@ -948,18 +901,16 @@ extern "C-unwind" fn gzread(file: *mut gzFile_s, buf: *mut (), mut len: u32) -> 
     if file.is_null() {
         return -1;
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     if (unsafe { (*state).mode }) != 7247 {
         return -1;
     }
     // check that there was no (serious) error
-    if (unsafe { (*state).err }) != 0
-        && (unsafe { (*state).err }) != -5
-        && (unsafe { (*state).again }) == 0
-    {
+    if (unsafe { (*state).err }) != 0 && (unsafe { (*state).err }) != -5
+        && (unsafe { (*state).again }) == 0 {
         return -1;
     }
-    unsafe { gz_error(state, 0i32, std::ptr::null::<c_char>()) };
+    unsafe { gz_error(state, 0i32, core::ptr::null::<c_char>()) };
     // since an int is returned, make sure len fits in one, otherwise return
     // with an error (this avoids a flaw in the interface)
     if (len as i32) < 0 {
@@ -993,25 +944,22 @@ extern "C-unwind" fn gzfread(
     nitems: size_t,
     file: *mut gzFile_s,
 ) -> size_t {
-    let mut len: size_t = 0;
     // get internal structure and check that it's for reading
     if file.is_null() {
         return 0;
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     if (unsafe { (*state).mode }) != 7247 {
         return 0;
     }
     // check that there was no (serious) error
-    if (unsafe { (*state).err }) != 0
-        && (unsafe { (*state).err }) != -5
-        && (unsafe { (*state).again }) == 0
-    {
+    if (unsafe { (*state).err }) != 0 && (unsafe { (*state).err }) != -5
+        && (unsafe { (*state).again }) == 0 {
         return 0;
     }
-    unsafe { gz_error(state, 0i32, std::ptr::null::<c_char>()) };
+    unsafe { gz_error(state, 0i32, core::ptr::null::<c_char>()) };
     // compute bytes to read -- error on overflow
-    len = nitems.wrapping_mul(size);
+    let len: size_t = nitems.wrapping_mul(size);
     if size != 0 && len / size != nitems {
         unsafe { gz_error(state, -2i32, c"request does not fit in a size_t".as_ptr()) };
         return 0;
@@ -1040,35 +988,30 @@ extern "C-unwind" fn gzgetc(file: *mut gzFile_s) -> i32 {
     if file.is_null() {
         return -1;
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     if (unsafe { (*state).mode }) != 7247 {
         return -1;
     }
     // check that there was no (serious) error
-    if (unsafe { (*state).err }) != 0
-        && (unsafe { (*state).err }) != -5
-        && (unsafe { (*state).again }) == 0
-    {
+    if (unsafe { (*state).err }) != 0 && (unsafe { (*state).err }) != -5
+        && (unsafe { (*state).again }) == 0 {
         return -1;
     }
-    unsafe { gz_error(state, 0i32, std::ptr::null::<c_char>()) };
+    unsafe { gz_error(state, 0i32, core::ptr::null::<c_char>()) };
     // try output buffer (no need to check for skip request)
     if (unsafe { (*state).x.have }) != 0 {
-        let __v1: u32 = unsafe { (*state).x.have };
         unsafe {
-            (*state).x.have = __v1.wrapping_sub(1);
+            (*state).x.have = (*state).x.have.wrapping_sub(1);
+            (*state).x.pos += 1;
         }
+        let __v0: *mut u8 = unsafe { (*state).x.next };
         unsafe {
-            (*state).x.pos = (*state).x.pos + 1;
+            (*state).x.next = __v0.add(1);
         }
-        let __v7: *mut u8 = unsafe { (*state).x.next };
-        unsafe {
-            (*state).x.next = __v7.add(1);
-        }
-        return (unsafe { *__v7 }) as i32;
+        return unsafe { *__v0 as i32 };
     }
     // nothing there -- try gz_read()
-    if gz_read(state, buf.as_mut_ptr() as *mut (), (1 as size_t)) < 1 {
+    if gz_read(state, buf.as_mut_ptr() as *mut (), 1 as size_t) < 1 {
         -1
     } else {
         buf[0] as i32
@@ -1087,7 +1030,7 @@ extern "C-unwind" fn gzungetc(c: i32, file: *mut gzFile_s) -> i32 {
     if file.is_null() {
         return -1;
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     if (unsafe { (*state).mode }) != 7247 {
         return -1;
     }
@@ -1096,16 +1039,13 @@ extern "C-unwind" fn gzungetc(c: i32, file: *mut gzFile_s) -> i32 {
         gz_look(state);
     }
     // check that there was no (serious) error
-    if (unsafe { (*state).err }) != 0
-        && (unsafe { (*state).err }) != -5
-        && (unsafe { (*state).again }) == 0
-    {
+    if (unsafe { (*state).err }) != 0 && (unsafe { (*state).err }) != -5
+        && (unsafe { (*state).again }) == 0 {
         return -1;
     }
-    unsafe { gz_error(state, 0i32, std::ptr::null::<c_char>()) };
+    unsafe { gz_error(state, 0i32, core::ptr::null::<c_char>()) };
     // process a skip request
-    let __v0: bool = (unsafe { (*state).skip }) != 0 && gz_skip(state) == -1;
-    if __v0 {
+    if (unsafe { (*state).skip }) != 0 && gz_skip(state) == -1 {
         return -1;
     }
     // can't push EOF
@@ -1116,19 +1056,9 @@ extern "C-unwind" fn gzungetc(c: i32, file: *mut gzFile_s) -> i32 {
     if (unsafe { (*state).x.have }) == 0 {
         unsafe {
             (*state).x.have = 1;
-        }
-        unsafe {
-            (*state).x.next = unsafe { (*state).out }
-                .offset(((*state).size << 1i32) as isize)
-                .sub(1);
-        }
-        unsafe {
-            *unsafe { (*state).x.next }.add(0) = c as u8;
-        }
-        unsafe {
-            (*state).x.pos = (*state).x.pos - 1;
-        }
-        unsafe {
+            (*state).x.next = (*state).out.add(((*state).size << 1i32) as usize).sub(1);
+            *(*state).x.next.add(0) = c as u8;
+            (*state).x.pos -= 1;
             (*state).past = 0;
         }
         return c;
@@ -1139,40 +1069,29 @@ extern "C-unwind" fn gzungetc(c: i32, file: *mut gzFile_s) -> i32 {
         return -1;
     }
     // slide output data if needed and insert byte before existing data
-    if (unsafe { (*state).x.next }) == unsafe { (*state).out } {
-        let mut src: *mut u8 = unsafe { unsafe { (*state).out }.offset((*state).x.have as isize) };
-        let mut dest: *mut u8 =
-            unsafe { unsafe { (*state).out }.offset(((*state).size << 1i32) as isize) };
+    if unsafe { (*state).x.next == (*state).out } {
+        let mut src: *mut u8 = unsafe { (*state).out.add((*state).x.have as usize) };
+        let mut dest: *mut u8 = unsafe {
+            (*state).out.add(((*state).size << 1i32) as usize)
+        };
         while src > unsafe { (*state).out } {
-            let __v4: *mut u8 = src;
-            let __v5: *mut u8 = unsafe { __v4.sub(1) };
-            src = __v5;
-            let __v6: *mut u8 = dest;
-            let __v7: *mut u8 = unsafe { __v6.sub(1) };
-            dest = __v7;
+            let __v0: *mut u8 = unsafe { src.sub(1) };
+            src = __v0;
+            let __v1: *mut u8 = unsafe { dest.sub(1) };
+            dest = __v1;
             unsafe {
-                *__v7 = *__v5;
+                *__v1 = *__v0;
             }
         }
         unsafe {
             (*state).x.next = dest;
         }
     }
-    let __v10: u32 = unsafe { (*state).x.have };
     unsafe {
-        (*state).x.have = __v10.wrapping_add(1);
-    }
-    let __v13: *mut u8 = unsafe { (*state).x.next };
-    unsafe {
-        (*state).x.next = __v13.sub(1);
-    }
-    unsafe {
-        *unsafe { (*state).x.next }.add(0) = c as u8;
-    }
-    unsafe {
-        (*state).x.pos = (*state).x.pos - 1;
-    }
-    unsafe {
+        (*state).x.have = (*state).x.have.wrapping_add(1);
+        (*state).x.next = (*state).x.next.sub(1);
+        *(*state).x.next.add(0) = c as u8;
+        (*state).x.pos -= 1;
         (*state).past = 0;
     }
     c
@@ -1180,31 +1099,32 @@ extern "C-unwind" fn gzungetc(c: i32, file: *mut gzFile_s) -> i32 {
 
 /// -- see zlib.h --
 #[unsafe(no_mangle)]
-extern "C-unwind" fn gzgets(file: *mut gzFile_s, mut buf: *mut c_char, len: i32) -> *mut c_char {
+extern "C-unwind" fn gzgets(
+    file: *mut gzFile_s,
+    mut buf: *mut c_char,
+    len: i32,
+) -> *mut c_char {
     let mut left: u32 = 0;
     let mut n: u32 = 0;
-    let mut eol: *mut u8 = unsafe { std::mem::zeroed() };
+    let mut eol: *mut u8 = unsafe { core::mem::zeroed() };
     // check parameters, get internal structure, and check that it's for
     // reading
     if file.is_null() || buf.is_null() || len < 1 {
-        return std::ptr::null_mut::<c_char>();
+        return core::ptr::null_mut::<c_char>();
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     if (unsafe { (*state).mode }) != 7247 {
-        return std::ptr::null_mut::<c_char>();
+        return core::ptr::null_mut::<c_char>();
     }
     // check that there was no (serious) error
-    if (unsafe { (*state).err }) != 0
-        && (unsafe { (*state).err }) != -5
-        && (unsafe { (*state).again }) == 0
-    {
-        return std::ptr::null_mut::<c_char>();
+    if (unsafe { (*state).err }) != 0 && (unsafe { (*state).err }) != -5
+        && (unsafe { (*state).again }) == 0 {
+        return core::ptr::null_mut::<c_char>();
     }
-    unsafe { gz_error(state, 0i32, std::ptr::null::<c_char>()) };
+    unsafe { gz_error(state, 0i32, core::ptr::null::<c_char>()) };
     // process a skip request
-    let __v0: bool = (unsafe { (*state).skip }) != 0 && gz_skip(state) == -1;
-    if __v0 {
-        return std::ptr::null_mut::<c_char>();
+    if (unsafe { (*state).skip }) != 0 && gz_skip(state) == -1 {
+        return core::ptr::null_mut::<c_char>();
     }
     // copy output up to a new line, len-1 bytes, or there is no more output,
     // whichever comes first
@@ -1213,17 +1133,14 @@ extern "C-unwind" fn gzgets(file: *mut gzFile_s, mut buf: *mut c_char, len: i32)
     if left != 0 {
         loop {
             // assure that something is in the output buffer
-            let __v1: bool = (unsafe { (*state).x.have }) == 0 && gz_fetch(state) == -1;
-            if __v1 {
+            if (unsafe { (*state).x.have }) == 0 && gz_fetch(state) == -1 {
                 break;
-            }
-            // error
+            } // error
             if (unsafe { (*state).x.have }) == 0 {
                 // end of file
                 unsafe {
                     (*state).past = 1;
-                }
-                // read past end
+                } // read past end
                 break; // return what we have
             }
             // look for end-of-line in current output buffer
@@ -1232,73 +1149,69 @@ extern "C-unwind" fn gzgets(file: *mut gzFile_s, mut buf: *mut c_char, len: i32)
             } else {
                 unsafe { (*state).x.have }
             };
-            #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+            #[cfg(any(unix, not(target_arch = "arm")))]
             {
-                eol = (unsafe {
-                    memchr(
+                eol = unsafe {
+                    (memchr(
                         ((*state).x.next as *const ()) as *const core::ffi::c_void,
-                        10i32 as i32,
+                        (b'\n' as i32) as i32,
                         (n as size_t) as usize,
-                    ) as *mut ()
-                }) as *mut u8;
+                    ) as *mut ()) as *mut u8
+                };
             }
-            #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+            #[cfg(all(target_arch = "arm", windows))]
             {
-                eol = (unsafe { memchr((*state).x.next as *const (), 10i32, n as size_t) })
-                    as *mut u8;
+                eol = unsafe {
+                    memchr((*state).x.next as *const (), b'\n' as i32, n as size_t)
+                        as *mut u8
+                };
             }
             if !eol.is_null() {
-                n = (((unsafe { eol.offset_from((*state).x.next as *mut u8) }) as ptrdiff_t)
-                    as u32)
-                    .wrapping_add(1);
+                n = unsafe {
+                    ((eol.offset_from((*state).x.next as *mut u8) as ptrdiff_t) as u32)
+                        .wrapping_add(1)
+                };
             }
             // copy through end-of-line, or remainder if not found
-            #[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+            #[cfg(any(unix, not(target_arch = "arm")))]
             {
                 unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        (((*state).x.next as *const ()) as *const core::ffi::c_void) as *const u8,
+                    core::ptr::copy_nonoverlapping(
+                        (((*state).x.next as *const ()) as *const core::ffi::c_void)
+                            as *const u8,
                         ((buf as *mut ()) as *mut core::ffi::c_void) as *mut u8,
                         ((n as size_t) as usize) as usize,
                     )
                 };
             }
-            #[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+            #[cfg(all(target_arch = "arm", windows))]
             {
                 unsafe {
-                    std::ptr::copy_nonoverlapping(
+                    core::ptr::copy_nonoverlapping(
                         ((*state).x.next as *const ()) as *const u8,
-                        buf as *mut u8,
+                        (buf as *mut ()) as *mut u8,
                         (n as size_t) as usize,
                     )
                 };
             }
-            let __v4: u32 = unsafe { (*state).x.have };
             unsafe {
-                (*state).x.have = __v4.wrapping_sub(n);
-            }
-            let __v7: *mut u8 = unsafe { (*state).x.next };
-            unsafe {
-                (*state).x.next = __v7.add(n as usize);
-            }
-            unsafe {
-                #[cfg(all(target_pointer_width = "64", unix))]
+                (*state).x.have = (*state).x.have.wrapping_sub(n);
+                (*state).x.next = (*state).x.next.add(n as usize);
+                #[cfg(all(not(target_env = "gnu"), unix))]
                 {
-                    (*state).x.pos = (*state).x.pos + (n as off_t);
+                    (*state).x.pos += n as off_t;
                 }
-                #[cfg(all(target_pointer_width = "32", unix))]
+                #[cfg(target_env = "gnu")]
                 {
-                    (*state).x.pos =
-                        ((*state).x.pos as c_ulong).wrapping_add(n as c_ulong) as off_t;
+                    (*state).x.pos += n as off64_t;
                 }
                 #[cfg(windows)]
                 {
-                    (*state).x.pos = (*state).x.pos + (n as i64);
+                    (*state).x.pos += n as i64;
                 }
             }
             left = left.wrapping_sub(n);
-            let __v14: *mut c_char = buf;
-            buf = unsafe { __v14.add(n as usize) };
+            buf = unsafe { buf.add(n as usize) };
             if !(left != 0 && eol.is_null()) {
                 break;
             }
@@ -1308,7 +1221,7 @@ extern "C-unwind" fn gzgets(file: *mut gzFile_s, mut buf: *mut c_char, len: i32)
     // the contents, let the user worry about that) -- return the terminated
     // string, or if nothing was read, NULL
     if buf == str {
-        return std::ptr::null_mut::<c_char>();
+        return core::ptr::null_mut::<c_char>();
     }
     unsafe {
         *buf.add(0) = 0;
@@ -1323,13 +1236,11 @@ extern "C-unwind" fn gzdirect(file: *mut gzFile_s) -> i32 {
     if file.is_null() {
         return 0;
     }
-    let state: *mut __SlateRecord_gzguts_h_203 = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     // if the state is not known, but we can find out, then do so (this is
     // mainly for right after a gzopen() or gzdopen())
-    if (unsafe { (*state).mode }) == 7247
-        && (unsafe { (*state).how }) == 0
-        && (unsafe { (*state).x.have }) == 0
-    {
+    if (unsafe { (*state).mode }) == 7247 && (unsafe { (*state).how }) == 0
+        && (unsafe { (*state).x.have }) == 0 {
         gz_look(state);
     }
     // return 1 if transparent, 0 if processing a gzip stream
@@ -1339,85 +1250,49 @@ extern "C-unwind" fn gzdirect(file: *mut gzFile_s) -> i32 {
 /// -- see zlib.h --
 #[unsafe(no_mangle)]
 extern "C-unwind" fn gzclose_r(file: *mut gzFile_s) -> i32 {
-    let mut ret: i32 = 0;
-    let mut err: i32 = 0;
-    let mut state: *mut __SlateRecord_gzguts_h_203 = unsafe { std::mem::zeroed() };
     // get internal structure and check that it's for reading
     if file.is_null() {
         return -2;
     }
-    state = file as *mut __SlateRecord_gzguts_h_203;
+    let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
     if (unsafe { (*state).mode }) != 7247 {
         return -2;
     }
     // free memory and close file
     if (unsafe { (*state).size }) != 0 {
-        unsafe { inflateEnd(std::ptr::addr_of_mut!((*state).strm)) };
-        #[cfg(any(
-            target_os = "linux",
-            target_os = "freebsd",
-            all(not(target_arch = "arm"), windows)
-        ))]
+        unsafe { inflateEnd(core::ptr::addr_of_mut!((*state).strm)) };
+        #[cfg(any(unix, not(target_arch = "arm")))]
         {
             unsafe { free(((*state).out as *mut ()) as *mut core::ffi::c_void) };
             unsafe { free(((*state).r#in as *mut ()) as *mut core::ffi::c_void) };
         }
-        #[cfg(any(
-            target_os = "macos",
-            target_os = "android",
-            all(target_arch = "arm", windows)
-        ))]
+        #[cfg(all(target_arch = "arm", windows))]
         {
             unsafe { free((*state).out as *mut ()) };
             unsafe { free((*state).r#in as *mut ()) };
         }
     }
-    err = if (unsafe { (*state).err }) == -5 {
-        -5
-    } else {
-        0
-    };
-    unsafe { gz_error(state, 0i32, std::ptr::null::<c_char>()) };
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "freebsd",
-        all(not(target_arch = "arm"), windows)
-    ))]
+    let err: i32 = if (unsafe { (*state).err }) == -5 { -5 } else { 0 };
+    unsafe { gz_error(state, 0i32, core::ptr::null::<c_char>()) };
+    #[cfg(any(unix, not(target_arch = "arm")))]
     {
         unsafe { free(((*state).path as *mut ()) as *mut core::ffi::c_void) };
     }
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    {
-        ret = unsafe { close((*state).fd as i32) as i32 };
-        unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
-    }
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "android",
-        all(target_arch = "arm", windows)
-    ))]
+    #[cfg(all(not(target_os = "macos"), unix))]
+    let ret: i32 = unsafe { close((*state).fd as i32) as i32 };
+    #[cfg(all(target_arch = "arm", windows))]
     {
         unsafe { free((*state).path as *mut ()) };
     }
     #[cfg(any(target_os = "macos", windows))]
-    {
-        ret = unsafe { close((*state).fd) };
-    }
-    #[cfg(target_os = "android")]
-    {
-        ret = unsafe { close((*state).fd as i32) as i32 };
-    }
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "android",
-        all(target_arch = "arm", windows)
-    ))]
-    {
-        unsafe { free(state as *mut ()) };
-    }
-    #[cfg(not(any(unix, target_arch = "arm")))]
+    let ret: i32 = unsafe { close((*state).fd) };
+    #[cfg(any(unix, not(target_arch = "arm")))]
     {
         unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
+    }
+    #[cfg(all(target_arch = "arm", windows))]
+    {
+        unsafe { free(state as *mut ()) };
     }
     if ret != 0 { -1 } else { err }
 }

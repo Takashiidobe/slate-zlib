@@ -1,23 +1,8 @@
-#![allow(non_camel_case_types, rustdoc::all)]
+#![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, rustdoc::all)]
+#![allow(suspicious_runtime_symbol_definitions)]
+#![feature(thread_local)]
 
-#[cfg(not(any(
-    all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"),
-    all(target_arch = "x86", target_os = "linux", target_env = "gnu"),
-    all(target_arch = "aarch64", target_os = "linux", target_env = "gnu"),
-    all(target_arch = "arm", target_os = "linux", target_env = "gnu"),
-    all(target_arch = "x86_64", target_os = "linux", target_env = "musl"),
-    all(target_arch = "aarch64", target_os = "linux", target_env = "musl"),
-    all(target_arch = "x86_64", target_os = "macos"),
-    all(target_arch = "aarch64", target_os = "macos"),
-    all(target_arch = "x86_64", target_os = "freebsd"),
-    all(target_arch = "aarch64", target_os = "freebsd"),
-    all(target_arch = "x86_64", target_os = "android"),
-    all(target_arch = "aarch64", target_os = "android"),
-    all(target_arch = "x86_64", windows, target_env = "msvc"),
-    all(target_arch = "x86", windows, target_env = "msvc"),
-    all(target_arch = "aarch64", windows, target_env = "msvc"),
-    all(target_arch = "arm", windows, target_env = "msvc")
-)))]
+#[cfg(not(any(all(target_arch = "aarch64", target_os = "android"), all(target_arch = "x86_64", target_os = "android"), all(target_arch = "aarch64", target_os = "macos"), all(target_arch = "x86_64", target_os = "macos"), all(target_arch = "aarch64", target_os = "freebsd"), all(target_arch = "x86_64", target_os = "freebsd"), all(target_arch = "aarch64", target_os = "linux", target_env = "gnu"), all(target_arch = "arm", target_os = "linux", target_env = "gnu"), all(target_arch = "x86", target_os = "linux", target_env = "gnu"), all(target_arch = "aarch64", target_os = "linux", target_env = "musl"), all(target_arch = "x86_64", target_os = "linux", target_env = "musl"), all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"), all(target_arch = "aarch64", windows, target_env = "msvc"), all(target_arch = "arm", windows, target_env = "msvc"), all(target_arch = "x86", windows, target_env = "msvc"), all(target_arch = "x86_64", windows, target_env = "msvc"))))]
 compile_error!("this crate was not translated for this target");
 
 #[macro_use]

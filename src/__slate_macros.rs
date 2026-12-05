@@ -7,229 +7,116 @@ macro_rules! Assert {
     };
 }
 
+#[cfg(not(feature = "zlib-debug"))]
+macro_rules! Assert {
+    ($($tokens:tt)*) => {};
+}
+
+/// Return the low n bits of the bit accumulator (n < 16)
 macro_rules! BITS {
     ($n:expr, $hold:expr) => {
         (($hold) as u32) & (1u32 << $n).wrapping_sub(1)
     };
 }
 
+/// Remove zero to seven bits as needed to go to a byte boundary
 macro_rules! BYTEBITS {
     ($hold:expr, $bits:expr) => {
-        loop {
-            let __v: c_ulong = $hold;
-            let __v2: c_ulong = __v >> (($bits) & 7);
-            $hold = __v2;
-            let __v3: u32 = $bits;
-            let __v4: u32 = __v3.wrapping_sub(($bits) & 7);
-            $bits = __v4;
-            if true {
-                break;
-            }
-        }
+        $hold >>= ($bits) & 7;
+        $bits = $bits.wrapping_sub(($bits) & 7);
     };
 }
 
+/// Remove n bits from the bit accumulator
 macro_rules! DROPBITS {
     ($n:expr, $hold:expr, $bits:expr) => {
-        loop {
-            let __v: c_ulong = $hold;
-            let __v2: c_ulong = __v >> $n;
-            $hold = __v2;
-            let __v3: u32 = $bits;
-            let __v4: u32 = __v3.wrapping_sub(($n) as u32);
-            $bits = __v4;
-            if true {
-                break;
-            }
-        }
+        $hold >>= $n;
+        $bits = $bits.wrapping_sub(($n) as u32);
     };
 }
 
+/// Remove n bits from the bit accumulator
 macro_rules! DROPBITS__2 {
     ($n:expr, $hold:expr, $bits:expr) => {
-        loop {
-            let __v: c_ulong = $hold;
-            let __v2: c_ulong = __v >> (($n) as i32);
-            $hold = __v2;
-            let __v3: u32 = $bits;
-            let __v4: u32 = __v3.wrapping_sub(($n) as u32);
-            $bits = __v4;
-            if true {
-                break;
-            }
-        }
+        $hold >>= ($n) as i32;
+        $bits = $bits.wrapping_sub(($n) as u32);
     };
 }
 
-#[cfg(unix)]
-macro_rules! GT_OFF {
-    ($x:expr) => {{
-        let __v: bool = (std::mem::size_of::<i32>() as size_t)
-            == (std::mem::size_of::<off_t>() as size_t)
-            && ($x) > unsafe { gz_intmax() };
-        __v
-    }};
-}
-
-#[cfg(windows)]
-macro_rules! GT_OFF {
-    ($x:expr) => {{
-        let __v: bool = (std::mem::size_of::<i32>() as size_t)
-            == (std::mem::size_of::<i64>() as size_t)
-            && ($x) > unsafe { gz_intmax() };
-        __v
-    }};
-}
-
+/// Clear the input bit accumulator
 macro_rules! INITBITS {
     ($hold:expr, $bits:expr) => {
-        loop {
-            $hold = 0;
-            $bits = 0;
-            if true {
-                break;
-            }
-        }
-    };
-}
-
-macro_rules! LOAD {
-    ($put:expr, $strm:expr, $left:expr, $next:expr, $have:expr, $hold:expr, $state:expr, $bits:expr) => {
-        loop {
-            $put = unsafe { (*$strm).next_out };
-            $left = unsafe { (*$strm).avail_out };
-            $next = unsafe { (*$strm).next_in };
-            $have = unsafe { (*$strm).avail_in };
-            $hold = unsafe { (*$state).hold };
-            $bits = unsafe { (*$state).bits };
-            if true {
-                break;
-            }
-        }
-    };
-}
-
-macro_rules! RESTORE {
-    ($strm:expr, $put:expr, $left:expr, $next:expr, $have:expr, $state:expr, $hold:expr, $bits:expr) => {
-        loop {
-            unsafe {
-                (*$strm).next_out = $put;
-            }
-            unsafe {
-                (*$strm).avail_out = $left;
-            }
-            unsafe {
-                (*$strm).next_in = $next;
-            }
-            unsafe {
-                (*$strm).avail_in = $have;
-            }
-            unsafe {
-                (*$state).hold = $hold;
-            }
-            unsafe {
-                (*$state).bits = $bits;
-            }
-            if true {
-                break;
-            }
-        }
+        $hold = 0;
+        $bits = 0;
     };
 }
 
 #[cfg(feature = "zlib-debug")]
 macro_rules! Tracev {
-    ($x__0:expr, $x__1:expr) => {
+    ($x__0:expr, $x__1:expr $(, $x:expr)*) => {
         if (unsafe { z_verbose }) > 0 {
             let _ = std::io::Write::flush(&mut std::io::stdout());
-            unsafe { slate_support::fprintf($x__0, ($x__1) as *const c_char) };
-            unsafe { fflush(std::ptr::null_mut()) };
+            unsafe { slate_support::fprintf($x__0, ($x__1) as *const c_char, $($x,)*) };
+            slate_support::__slate_flush_stdout();
         }
     };
 }
 
-#[cfg(feature = "zlib-debug")]
-macro_rules! Tracev__2 {
-    ($x__0:expr, $x__1:expr, $x__2:expr) => {
-        if (unsafe { z_verbose }) > 0 {
-            let _ = std::io::Write::flush(&mut std::io::stdout());
-            unsafe { slate_support::fprintf($x__0, ($x__1) as *const c_char, $x__2) };
-            unsafe { fflush(std::ptr::null_mut()) };
-        }
-    };
+#[cfg(not(feature = "zlib-debug"))]
+macro_rules! Tracev {
+    ($($tokens:tt)*) => {};
 }
 
 #[cfg(feature = "zlib-debug")]
 macro_rules! Tracevv {
-    ($x__0:expr, $x__1:expr, $x__2:expr) => {
+    ($x__0:expr, $x__1:expr $(, $x:expr)*) => {
         if (unsafe { z_verbose }) > 1 {
             let _ = std::io::Write::flush(&mut std::io::stdout());
-            unsafe { slate_support::fprintf($x__0, ($x__1) as *const c_char, $x__2) };
-            unsafe { fflush(std::ptr::null_mut()) };
-        }
-    };
-}
-
-#[cfg(feature = "zlib-debug")]
-macro_rules! Tracevv__2 {
-    ($x__0:expr, $x__1:expr, $x__2:expr) => {
-        if (unsafe { z_verbose }) > 1 {
-            let _ = std::io::Write::flush(&mut std::io::stdout());
-            unsafe { slate_support::fprintf($x__0, ($x__1) as *const c_char, ($x__2) as i32) };
-            unsafe { fflush(std::ptr::null_mut()) };
-        }
-    };
-}
-
-#[cfg(feature = "zlib-debug")]
-macro_rules! Tracevv__3 {
-    ($x__0:expr, $x__1:expr) => {
-        if (unsafe { z_verbose }) > 1 {
-            let _ = std::io::Write::flush(&mut std::io::stdout());
-            unsafe { slate_support::fprintf($x__0, ($x__1) as *const c_char) };
-            unsafe { fflush(std::ptr::null_mut()) };
+            unsafe { slate_support::fprintf($x__0, ($x__1) as *const c_char, $($x,)*) };
+            slate_support::__slate_flush_stdout();
         }
     };
 }
 
 macro_rules! ZALLOC {
     ($strm:expr, $items:expr, $size:expr) => {
-        unsafe { unsafe { (*$strm).zalloc }.unwrap()((*$strm).opaque, $items, ($size) as u32) }
+        unsafe { (*$strm).zalloc.unwrap()((*$strm).opaque, $items, ($size) as u32) }
     };
 }
 
 macro_rules! ZALLOC__2 {
     ($strm:expr, $items:expr, $size:expr) => {
         unsafe {
-            unsafe { (*$strm).zalloc }.unwrap()((*$strm).opaque, ($items) as u32, ($size) as u32)
+            (*$strm).zalloc.unwrap()((*$strm).opaque, ($items) as u32, ($size) as u32)
         }
     };
 }
 
 macro_rules! ZFREE {
     ($strm:expr, $addr:expr) => {
-        unsafe { unsafe { (*$strm).zfree }.unwrap()((*$strm).opaque, ($addr) as *mut ()) };
+        unsafe { (*$strm).zfree.unwrap()((*$strm).opaque, ($addr) as *mut ()) };
     };
 }
 
-macro_rules! put_byte {
+/// Output a byte on the stream.
+/// IN assertion: there is enough room in pending_buf.
+macro_rules! put_byte__2 {
     ($s:expr, $c:expr) => {
-        let __v: *mut internal_state = $s;
-        let __v2: c_ulong = unsafe { (*__v).pending };
+        let __v: *mut u8 = unsafe { (*$s).pending_buf };
+        let __v2: *mut internal_state = $s;
+        let __v3: c_ulong = unsafe { (*__v2).pending };
         unsafe {
-            (*__v).pending = __v2.wrapping_add(1);
-        }
-        unsafe {
-            *unsafe { (*$s).pending_buf }.add(__v2 as usize) = ($c) as u8;
+            (*__v2).pending = __v3.wrapping_add(1);
+            *__v.add(__v3 as usize) = ($c) as u8;
         }
     };
 }
 
-#[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+#[cfg(any(unix, not(target_arch = "arm")))]
 macro_rules! zmemzero {
     ($dest:expr, $len:expr) => {
         unsafe {
-            std::ptr::write_bytes(
+            core::ptr::write_bytes(
                 ((($dest) as *mut ()) as *mut core::ffi::c_void) as *mut u8,
                 (0i32 as i32) as u8,
                 (($len) as usize) as usize,
@@ -238,10 +125,12 @@ macro_rules! zmemzero {
     };
 }
 
-#[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+#[cfg(all(target_arch = "arm", windows))]
 macro_rules! zmemzero {
     ($dest:expr, $len:expr) => {
-        unsafe { std::ptr::write_bytes((($dest) as *mut ()) as *mut u8, 0u8, ($len) as usize) };
+        unsafe {
+            core::ptr::write_bytes((($dest) as *mut ()) as *mut u8, 0u8, ($len) as usize)
+        };
     };
 }
 
