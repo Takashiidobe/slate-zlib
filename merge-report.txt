@@ -271,27 +271,6 @@ target windows-aarch64: 159 compiles
   trees.c: [lit-mem,no-gzip,zlib-debug] 8 compiled
   uncompr.c: [] 1 compiled
   zutil.c: [fastest,no-gzcompress,no-gzip,no-vsnprintf,pkzip-bug,zlib-debug] 64 compiled
-target windows-arm32: 159 compiles
-  adler32.c: [zlib-debug] 2 compiled
-  compress.c: [] 1 compiled
-  crc32.c: [zlib-debug] 2 compiled
-  deflate.c: [fastest,lit-mem,no-gzip,zlib-debug] 16 compiled
-  gzclose.c: [no-gzcompress,no-vsnprintf] 4 compiled
-    2 assignments preprocess like a compiled one
-  gzlib.c: [no-gzcompress,no-vsnprintf] 4 compiled
-  gzread.c: [no-vsnprintf] 2 compiled
-    1 assignments preprocess like a compiled one
-  gzwrite.c: [no-vsnprintf] 2 compiled
-  infback.c: [no-gzip,pkzip-bug,zlib-debug] 8 compiled
-    4 assignments preprocess like a compiled one
-  inffast.c: [inflate-allow-invalid,inflate-strict,no-gzip,pkzip-bug,zlib-debug] 32 compiled
-    16 assignments preprocess like a compiled one
-  inflate.c: [inflate-allow-invalid,inflate-strict,no-gzip,pkzip-bug,zlib-debug] 32 compiled
-  inftrees.c: [no-gzip,pkzip-bug,zlib-debug] 8 compiled
-    4 assignments preprocess like a compiled one
-  trees.c: [lit-mem,no-gzip,zlib-debug] 8 compiled
-  uncompr.c: [] 1 compiled
-  zutil.c: [fastest,no-gzcompress,no-gzip,no-vsnprintf,pkzip-bug,zlib-debug] 64 compiled
 target windows-i686: 159 compiles
   adler32.c: [zlib-debug] 2 compiled
   compress.c: [] 1 compiled
@@ -334,14 +313,14 @@ target windows-x86_64: 159 compiles
   trees.c: [lit-mem,no-gzip,zlib-debug] 8 compiled
   uncompr.c: [] 1 compiled
   zutil.c: [fastest,no-gzcompress,no-gzip,no-vsnprintf,pkzip-bug,zlib-debug] 64 compiled
-total: 2544 compiles across 16 targets
-unit adler32: 33 items, 13 gated, 0 duplicated functions
+total: 2385 compiles across 15 targets
+unit adler32: 30 items, 10 gated, 0 duplicated functions
   hoisted fn:adler32_combine_: 3 variants
   hoisted fn:adler32_combine64: 3 variants
   spliced fn:adler32_combine: 3 variants
 unit compress: 19 items, 1 gated, 0 duplicated functions
   spliced fn:compressBound: 2 variants
-unit crc32: 65 items, 38 gated, 1 duplicated functions
+unit crc32: 57 items, 30 gated, 1 duplicated functions
   duplicated fn:byte_swap: 2 variants
   hoisted fn:x2nmodp: 3 variants
   hoisted fn:crc32_combine_gen64: 3 variants
@@ -351,100 +330,90 @@ unit crc32: 65 items, 38 gated, 1 duplicated functions
   spliced fn:crc32_z: 3 variants
   spliced fn:crc32_combine_gen: 3 variants
   spliced fn:crc32_combine: 3 variants
-unit deflate: 144 items, 52 gated, 1 duplicated functions
+unit deflate: 139 items, 45 gated, 1 duplicated functions
   duplicated fn:longest_match: 4 variants
   spliced record:internal_state: 4 variants
   spliced fn:slide_hash: 2 variants
-  spliced fn:read_buf: 4 variants
-  spliced fn:fill_window: 8 variants
+  spliced fn:read_buf: 2 variants
+  spliced fn:fill_window: 4 variants
   spliced fn:deflateInit2_: 8 variants
   spliced fn:deflateStateCheck: 2 variants
   spliced fn:deflateSetDictionary: 2 variants
-  spliced fn:deflateGetDictionary: 2 variants
-  spliced fn:deflateResetKeep: 3 variants
+  spliced fn:deflateResetKeep: 2 variants
   spliced fn:deflatePrime: 2 variants
   spliced fn:deflateParams: 4 variants
   spliced fn:deflateBound_z: 2 variants
   spliced fn:deflateBound: 2 variants
-  spliced fn:flush_pending: 2 variants
-  spliced fn:deflate: 5 variants
-  spliced fn:deflateCopy: 6 variants
-  spliced fn:check_match: 4 variants
-  spliced fn:deflate_stored: 10 variants
+  spliced fn:deflate: 4 variants
+  spliced fn:deflateCopy: 4 variants
+  spliced fn:check_match: 3 variants
+  spliced fn:deflate_stored: 8 variants
   spliced fn:deflate_fast: 10 variants
   spliced fn:deflate_slow: 6 variants
   spliced fn:deflate_rle: 2 variants
   spliced fn:deflate_huff: 2 variants
-unit gzclose: 16 items, 13 gated, 1 duplicated functions
+unit gzclose: 19 items, 16 gated, 1 duplicated functions
   duplicated fn:gzclose: 2 variants
   spliced record:gzFile_s: 3 variants
   spliced record:__SlateRecord_gzguts_h_170: 3 variants
-unit gzlib: 99 items, 69 gated, 2 duplicated functions
+unit gzlib: 77 items, 43 gated, 1 duplicated functions
   duplicated fn:gzbuffer: 2 variants
-  duplicated fn:gz_intmax: 2 variants
   hoisted fn:gztell64: 3 variants
-  spliced fn:snprintf: 3 variants
+  spliced fn:snprintf: 2 variants
   spliced record:gzFile_s: 3 variants
   spliced record:__SlateRecord_gzguts_h_170: 3 variants
-  spliced fn:sprintf: 3 variants
-  spliced fn:gz_open: 36 variants
-  spliced fn:gzdopen: 6 variants
-  spliced fn:gzrewind: 7 variants
-  spliced fn:gzseek64: 7 variants
+  spliced fn:sprintf: 2 variants
+  spliced fn:gz_open: 32 variants
+  spliced fn:gzdopen: 4 variants
+  spliced fn:gzrewind: 5 variants
+  spliced fn:gzseek64: 5 variants
   spliced fn:gzseek: 3 variants
   spliced fn:gztell: 3 variants
-  spliced fn:gzoffset64: 7 variants
+  spliced fn:gzoffset64: 5 variants
   spliced fn:gzoffset: 3 variants
-  spliced fn:gz_error: 9 variants
-unit gzread: 62 items, 25 gated, 0 duplicated functions
+  spliced fn:gz_error: 7 variants
+unit gzread: 61 items, 21 gated, 0 duplicated functions
+  hoisted fn:gzgets: 3 variants
   spliced record:gzFile_s: 3 variants
   spliced record:__SlateRecord_gzguts_h_170: 3 variants
-  spliced fn:gz_load: 6 variants
-  spliced fn:gz_look: 2 variants
+  spliced fn:gz_load: 4 variants
   spliced fn:gz_skip: 3 variants
-  spliced fn:gz_read: 6 variants
-  spliced fn:gzfread: 2 variants
-  spliced fn:gzgets: 4 variants
-  spliced fn:gzclose_r: 3 variants
-unit gzwrite: 70 items, 38 gated, 0 duplicated functions
+  spliced fn:gz_read: 5 variants
+  spliced fn:gzclose_r: 2 variants
+unit gzwrite: 69 items, 34 gated, 0 duplicated functions
   spliced record:gzFile_s: 3 variants
   spliced record:__SlateRecord_gzguts_h_170: 3 variants
-  spliced fn:gz_init: 2 variants
-  spliced fn:gz_comp: 6 variants
-  spliced fn:gz_zero: 4 variants
-  spliced fn:gz_write: 6 variants
-  spliced fn:gzfwrite: 2 variants
-  spliced fn:gzputs: 4 variants
-  spliced fn:gz_vacate: 2 variants
+  spliced fn:gz_comp: 4 variants
+  spliced fn:gz_zero: 3 variants
+  spliced fn:gz_write: 5 variants
+  spliced fn:gzputs: 3 variants
   spliced fn:gzvprintf: 7 variants
-  spliced fn:gzprintf: 5 variants
-  spliced fn:gzclose_w: 3 variants
-unit infback: 55 items, 11 gated, 0 duplicated functions
+  spliced fn:gzprintf: 4 variants
+  spliced fn:gzclose_w: 2 variants
+unit infback: 54 items, 10 gated, 0 duplicated functions
   spliced record:inflate_state: 2 variants
   spliced fn:inflateBackInit_: 2 variants
-  spliced fn:inflateBack: 8 variants
+  spliced fn:inflateBack: 4 variants
   spliced fn:inflateBackEnd: 2 variants
 unit inffast: 19 items, 6 gated, 0 duplicated functions
   spliced record:inflate_state: 2 variants
   spliced fn:inflate_fast: 16 variants
-unit inflate: 116 items, 31 gated, 0 duplicated functions
+unit inflate: 112 items, 26 gated, 0 duplicated functions
   spliced record:inflate_state: 2 variants
   spliced fn:inflateResetKeep: 2 variants
   spliced fn:inflateReset2: 2 variants
   spliced fn:inflateInit2_: 2 variants
   spliced fn:inflatePrime: 2 variants
-  spliced fn:updatewindow: 2 variants
-  spliced fn:inflate: 64 variants
+  spliced fn:inflate: 32 variants
   spliced fn:inflateEnd: 2 variants
-  spliced fn:inflateGetDictionary: 2 variants
   spliced fn:inflateSetDictionary: 2 variants
-  spliced fn:inflateCopy: 4 variants
+  spliced fn:inflateCopy: 2 variants
   spliced fn:inflateUndermine: 2 variants
   spliced fn:inflateMark: 2 variants
 unit inftrees: 28 items, 5 gated, 0 duplicated functions
   spliced record:inflate_state: 2 variants
   spliced fn:inflate_table: 2 variants
-unit trees: 112 items, 44 gated, 1 duplicated functions
+unit trees: 111 items, 43 gated, 1 duplicated functions
   duplicated fn:tr_static_init: 2 variants
   spliced record:internal_state: 4 variants
   spliced fn:bi_windup: 2 variants
@@ -454,79 +423,78 @@ unit trees: 112 items, 44 gated, 1 duplicated functions
   spliced fn:send_tree: 2 variants
   spliced fn:build_bl_tree: 2 variants
   spliced fn:send_all_trees: 2 variants
-  spliced fn:_tr_stored_block: 4 variants
+  spliced fn:_tr_stored_block: 2 variants
   spliced fn:_tr_align: 2 variants
   spliced fn:compress_block: 6 variants
   spliced fn:_tr_flush_block: 2 variants
   spliced fn:_tr_tally: 4 variants
 unit uncompr: 17 items, 1 gated, 0 duplicated functions
-unit zutil: 39 items, 17 gated, 0 duplicated functions
+unit zutil: 36 items, 11 gated, 0 duplicated functions
   spliced fn:zlibCompileFlags: 128 variants
-  spliced fn:z_error: 2 variants
-  spliced fn:zcalloc: 3 variants
-  spliced fn:zcfree: 3 variants
+  spliced fn:zcalloc: 2 variants
+  spliced fn:zcfree: 2 variants
 macros: 58 function-like, 52 lifted at least once (expansions counted per distinct compile)
-  inline control_transfer: 20544
-  inline empty_expansion: 10816
-  inline hoist_split_region: 752
-  inline split_argument: 640
-  macro Assert: 1856 lifted, inline: empty_expansion 1792
-  macro BITS: 10752 lifted, inline: 
-  macro BYTEBITS: 1152 lifted, inline: 
-  macro CLEAR_HASH: 1024 lifted, inline: 
-  macro CRC2: 1024 lifted, inline: 
-  macro CRC4: 256 lifted, inline: 
-  macro DO1: 1024 lifted, inline: 
-  macro DO16: 64 lifted, inline: 
-  macro DO2: 512 lifted, inline: 
-  macro DO4: 256 lifted, inline: 
-  macro DO8: 128 lifted, inline: 
-  macro DROPBITS: 11968 lifted, inline: 
-  macro ERR_MSG: 2304 lifted, inline: 
-  macro ERR_RETURN: 1024 lifted, inline: 
-  macro FLUSH_BLOCK: 2688 lifted, inline: 
-  macro FLUSH_BLOCK_ONLY: 2816 lifted, inline: 
-  macro GT_OFF: 0 lifted, inline: hoist_split_region 112
-  macro HCRC_UPDATE: 768 lifted, inline: 
-  macro INITBITS: 3904 lifted, inline: 
-  macro INSERT_STRING: 640 lifted, inline: 
-  macro LOAD: 1088 lifted, inline: 
-  macro MAX_DIST: 960 lifted, inline: 
-  macro MIN: 1536 lifted, inline: 
-  macro MOD: 160 lifted, inline: 
-  macro MOD28: 32 lifted, inline: 
-  macro MOD63: 32 lifted, inline: 
-  macro NEEDBITS: 0 lifted, inline: control_transfer 8256
-  macro PULL: 0 lifted, inline: control_transfer 960
-  macro PULLBYTE: 0 lifted, inline: control_transfer 11136
-  macro RANK: 512 lifted, inline: 
-  macro RESTORE: 1600 lifted, inline: 
-  macro ROOM: 0 lifted, inline: control_transfer 192
-  macro TRY_FREE: 1024 lifted, inline: 
-  macro Trace: 128 lifted, inline: empty_expansion 128
-  macro Tracecv: 128 lifted, inline: empty_expansion 128
-  macro Tracev: 6272 lifted, inline: empty_expansion 6272
-  macro Tracevv: 2240 lifted, inline: empty_expansion 2176
-  macro UPDATE_CHECK: 1024 lifted, inline: 
-  macro UPDATE_HASH: 1024 lifted, inline: hoist_split_region 640
-  macro ZALLOC: 4672 lifted, inline: 
-  macro ZFREE: 3904 lifted, inline: 
-  macro ZSWAP32: 1024 lifted, inline: 
-  macro _tr_tally_dist: 640 lifted, inline: 
-  macro _tr_tally_lit: 1024 lifted, inline: 
-  macro check_match: 0 lifted, inline: empty_expansion 320
-  macro d_code: 1088 lifted, inline: 
-  macro deflateInit: 16 lifted, inline: 
-  macro deflateInit2: 32 lifted, inline: 
-  macro inflateInit: 16 lifted, inline: 
-  macro inflateInit2: 16 lifted, inline: 
-  macro pqremove: 128 lifted, inline: 
-  macro put_byte: 8832 lifted, inline: 
-  macro put_short: 2048 lifted, inline: 
-  macro send_bits: 832 lifted, inline: split_argument 640
-  macro send_code: 1280 lifted, inline: 
-  macro smaller: 256 lifted, inline: 
-  macro zmemzero: 3072 lifted, inline: 
-  macro zstrerror: 96 lifted, inline: 
-projection: 1024 checked, 0 not translatable, 0 mismatches
-signatures: 568 shared symbols, 0 mismatches
+  inline control_transfer: 19260
+  inline empty_expansion: 10140
+  inline hoist_split_region: 705
+  inline split_argument: 600
+  macro Assert: 1740 lifted, inline: empty_expansion 1680
+  macro BITS: 10080 lifted, inline: 
+  macro BYTEBITS: 1080 lifted, inline: 
+  macro CLEAR_HASH: 960 lifted, inline: 
+  macro CRC2: 960 lifted, inline: 
+  macro CRC4: 240 lifted, inline: 
+  macro DO1: 960 lifted, inline: 
+  macro DO16: 60 lifted, inline: 
+  macro DO2: 480 lifted, inline: 
+  macro DO4: 240 lifted, inline: 
+  macro DO8: 120 lifted, inline: 
+  macro DROPBITS: 11220 lifted, inline: 
+  macro ERR_MSG: 2160 lifted, inline: 
+  macro ERR_RETURN: 960 lifted, inline: 
+  macro FLUSH_BLOCK: 2520 lifted, inline: 
+  macro FLUSH_BLOCK_ONLY: 2640 lifted, inline: 
+  macro GT_OFF: 0 lifted, inline: hoist_split_region 105
+  macro HCRC_UPDATE: 720 lifted, inline: 
+  macro INITBITS: 3660 lifted, inline: 
+  macro INSERT_STRING: 600 lifted, inline: 
+  macro LOAD: 1020 lifted, inline: 
+  macro MAX_DIST: 900 lifted, inline: 
+  macro MIN: 1440 lifted, inline: 
+  macro MOD: 150 lifted, inline: 
+  macro MOD28: 30 lifted, inline: 
+  macro MOD63: 30 lifted, inline: 
+  macro NEEDBITS: 0 lifted, inline: control_transfer 7740
+  macro PULL: 0 lifted, inline: control_transfer 900
+  macro PULLBYTE: 0 lifted, inline: control_transfer 10440
+  macro RANK: 480 lifted, inline: 
+  macro RESTORE: 1500 lifted, inline: 
+  macro ROOM: 0 lifted, inline: control_transfer 180
+  macro TRY_FREE: 960 lifted, inline: 
+  macro Trace: 120 lifted, inline: empty_expansion 120
+  macro Tracecv: 120 lifted, inline: empty_expansion 120
+  macro Tracev: 5880 lifted, inline: empty_expansion 5880
+  macro Tracevv: 2100 lifted, inline: empty_expansion 2040
+  macro UPDATE_CHECK: 960 lifted, inline: 
+  macro UPDATE_HASH: 960 lifted, inline: hoist_split_region 600
+  macro ZALLOC: 4380 lifted, inline: 
+  macro ZFREE: 3660 lifted, inline: 
+  macro ZSWAP32: 960 lifted, inline: 
+  macro _tr_tally_dist: 600 lifted, inline: 
+  macro _tr_tally_lit: 960 lifted, inline: 
+  macro check_match: 0 lifted, inline: empty_expansion 300
+  macro d_code: 1020 lifted, inline: 
+  macro deflateInit: 15 lifted, inline: 
+  macro deflateInit2: 30 lifted, inline: 
+  macro inflateInit: 15 lifted, inline: 
+  macro inflateInit2: 15 lifted, inline: 
+  macro pqremove: 120 lifted, inline: 
+  macro put_byte: 8280 lifted, inline: 
+  macro put_short: 1920 lifted, inline: 
+  macro send_bits: 780 lifted, inline: split_argument 600
+  macro send_code: 1200 lifted, inline: 
+  macro smaller: 240 lifted, inline: 
+  macro zmemzero: 2880 lifted, inline: 
+  macro zstrerror: 90 lifted, inline: 
+projection: 960 checked, 0 not translatable, 0 mismatches
+signatures: 525 shared symbols, 0 mismatches

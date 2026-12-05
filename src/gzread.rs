@@ -52,14 +52,6 @@ unsafe extern "C" {
     fn gz_intmax() -> u32;
 }
 
-#[cfg(all(target_arch = "arm", windows))]
-unsafe extern "C" {
-    fn memchr(arg0: *const (), arg1: i32, arg2: size_t) -> *mut ();
-    fn strerror(arg0: i32) -> *mut c_char;
-    fn free(arg0: *mut ());
-    fn malloc(arg0: size_t) -> *mut ();
-}
-
 use core::ffi::c_char;
 #[cfg(all(not(target_os = "macos"), target_pointer_width = "64", unix))]
 use core::ffi::c_long;
@@ -97,17 +89,21 @@ struct z_stream_s {
 }
 
 // for initializing zalloc, zfree, opaque
+#[cfg(all(not(target_env = "gnu"), unix))]
+type z_off64_t = off_t;
+
+#[cfg(target_env = "gnu")]
+type z_off64_t = off64_t;
+
+#[cfg(windows)]
+type z_off64_t = i64;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct gzFile_s {
     have: u32,
     next: *mut u8,
-    #[cfg(all(not(target_env = "gnu"), unix))]
-    pos: off_t,
-    #[cfg(target_env = "gnu")]
-    pos: off64_t,
-    #[cfg(windows)]
-    pos: i64,
+    pos: z_off64_t,
 }
 
 // look for a gzip header
@@ -128,23 +124,13 @@ struct __SlateRecord_gzguts_h_170 {
     junk: i32,
     how: i32,
     again: i32,
-    #[cfg(all(not(target_env = "gnu"), unix))]
-    start: off_t,
-    #[cfg(target_env = "gnu")]
-    start: off64_t,
-    #[cfg(windows)]
-    start: i64,
+    start: z_off64_t,
     eof: i32,
     past: i32,
     level: i32,
     strategy: i32,
     reset: i32,
-    #[cfg(all(not(target_env = "gnu"), unix))]
-    skip: off_t,
-    #[cfg(target_env = "gnu")]
-    skip: off64_t,
-    #[cfg(windows)]
-    skip: i64,
+    skip: z_off64_t,
     err: i32,
     msg: *mut c_char,
     strm: z_stream_s,
@@ -154,13 +140,11 @@ struct __SlateRecord_gzguts_h_170 {
 use slate_support::close;
 #[cfg(all(not(target_os = "macos"), unix))]
 use slate_support::read;
-#[cfg(any(unix, not(target_arch = "arm")))]
 use slate_support::memchr;
 #[cfg(target_os = "freebsd")]
 use slate_support::memcpy;
-#[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+#[cfg(not(target_os = "macos"))]
 use slate_support::strerror;
-#[cfg(any(unix, not(target_arch = "arm")))]
 use slate_support::malloc;
 
 #[cfg(all(target_arch = "aarch64", target_os = "freebsd"))]
@@ -172,7 +156,6 @@ core::arch::global_asm!(
     options(att_syntax),
 );
 
-#[cfg(any(unix, not(target_arch = "arm")))]
 use slate_support::free;
 
 /// Use read() to load a buffer -- return -1 on error, otherwise 0.  Read from
@@ -208,9 +191,9 @@ fn gz_load(
         {
             ret = unsafe {
                 (read(
-                    (*state).fd as i32,
-                    (buf.add(*have as usize) as *mut ()) as *mut core::ffi::c_void,
-                    (get as size_t) as usize,
+                    (*state).fd,
+                    buf.add(*have as usize) as *mut core::ffi::c_void,
+                    get as usize,
                 ) as c_long) as i32
             };
         }
@@ -225,9 +208,9 @@ fn gz_load(
         {
             ret = unsafe {
                 (read(
-                    (*state).fd as i32,
-                    (buf.add(*have as usize) as *mut ()) as *mut core::ffi::c_void,
-                    (get as size_t) as usize,
+                    (*state).fd,
+                    buf.add(*have as usize) as *mut core::ffi::c_void,
+                    get as usize,
                 ) as i32) as i32
             };
         }
@@ -246,56 +229,15 @@ fn gz_load(
         }
     }
     if ret < 0 {
-        #[cfg(any(target_os = "android", target_os = "linux"))]
-        {
-            if (unsafe { *slate_support::errno_location() })
-                == (slate_support::EAGAIN as i32)
-                || (unsafe { *slate_support::errno_location() }) == 11 {
-                unsafe {
-                    (*state).again = 1;
-                }
-                if (unsafe { *have }) != 0 {
-                    return 0;
-                }
+        if (unsafe { *slate_support::errno_location() })
+            == (slate_support::EAGAIN as i32)
+            || (unsafe { *slate_support::errno_location() })
+                == (slate_support::EWOULDBLOCK as i32) {
+            unsafe {
+                (*state).again = 1;
             }
-        }
-        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-        {
-            if (unsafe { *slate_support::errno_location() })
-                == (slate_support::EAGAIN as i32)
-                || (unsafe { *slate_support::errno_location() }) == 35 {
-                unsafe {
-                    (*state).again = 1;
-                }
-                if (unsafe { *have }) != 0 {
-                    return 0;
-                }
-            }
-        }
-        #[cfg(not(any(unix, target_arch = "arm")))]
-        {
-            if (unsafe { *slate_support::errno_location() })
-                == (slate_support::EAGAIN as i32)
-                || (unsafe { *slate_support::errno_location() })
-                    == (slate_support::EWOULDBLOCK as i32) {
-                unsafe {
-                    (*state).again = 1;
-                }
-                if (unsafe { *have }) != 0 {
-                    return 0;
-                }
-            }
-        }
-        #[cfg(all(target_arch = "arm", windows))]
-        {
-            if (unsafe { *slate_support::errno_location() }) == 11
-                || (unsafe { *slate_support::errno_location() }) == 140 {
-                unsafe {
-                    (*state).again = 1;
-                }
-                if (unsafe { *have }) != 0 {
-                    return 0;
-                }
+            if (unsafe { *have }) != 0 {
+                return 0;
             }
         }
         unsafe { gz_error(state, -1i32, zstrerror!() as *const c_char) };
@@ -378,30 +320,13 @@ fn gz_look(state: *mut __SlateRecord_gzguts_h_170) -> i32 {
     if (unsafe { (*state).size }) == 0 {
         // allocate buffers
         unsafe {
-            #[cfg(any(unix, not(target_arch = "arm")))]
-            {
-                (*state).r#in = (malloc(((*state).want as size_t) as usize) as *mut ())
-                    as *mut u8;
-                (*state).out = (malloc((((*state).want << 1i32) as size_t) as usize)
-                    as *mut ()) as *mut u8;
-            }
-            #[cfg(all(target_arch = "arm", windows))]
-            {
-                (*state).r#in = malloc((*state).want as size_t) as *mut u8;
-                (*state).out = malloc(((*state).want << 1i32) as size_t) as *mut u8;
-            }
+            (*state).r#in = (malloc((*state).want as usize) as *mut ()) as *mut u8;
+            (*state).out = (malloc(((*state).want << 1i32) as usize) as *mut ())
+                as *mut u8;
         }
         if unsafe { (*state).r#in.is_null() || (*state).out.is_null() } {
-            #[cfg(any(unix, not(target_arch = "arm")))]
-            {
-                unsafe { free(((*state).out as *mut ()) as *mut core::ffi::c_void) };
-                unsafe { free(((*state).r#in as *mut ()) as *mut core::ffi::c_void) };
-            }
-            #[cfg(all(target_arch = "arm", windows))]
-            {
-                unsafe { free((*state).out as *mut ()) };
-                unsafe { free((*state).r#in as *mut ()) };
-            }
+            unsafe { free((*state).out as *mut core::ffi::c_void) };
+            unsafe { free((*state).r#in as *mut core::ffi::c_void) };
             unsafe { gz_error(state, -4i32, c"out of memory".as_ptr()) };
             return -1;
         }
@@ -420,16 +345,8 @@ fn gz_look(state: *mut __SlateRecord_gzguts_h_170) -> i32 {
             inflateInit2!(core::ptr::addr_of_mut!((*state).strm), 15i32 + 16i32)
         }) != 0 {
             // gunzip
-            #[cfg(any(unix, not(target_arch = "arm")))]
-            {
-                unsafe { free(((*state).out as *mut ()) as *mut core::ffi::c_void) };
-                unsafe { free(((*state).r#in as *mut ()) as *mut core::ffi::c_void) };
-            }
-            #[cfg(all(target_arch = "arm", windows))]
-            {
-                unsafe { free((*state).out as *mut ()) };
-                unsafe { free((*state).r#in as *mut ()) };
-            }
+            unsafe { free((*state).out as *mut core::ffi::c_void) };
+            unsafe { free((*state).r#in as *mut core::ffi::c_void) };
             unsafe {
                 (*state).size = 0;
             }
@@ -485,27 +402,13 @@ fn gz_look(state: *mut __SlateRecord_gzguts_h_170) -> i32 {
     unsafe {
         (*state).x.next = (*state).out;
     }
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (((*strm).next_in as *const ()) as *const core::ffi::c_void)
-                    as *const u8,
-                (((*state).x.next as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (((*strm).avail_in as size_t) as usize) as usize,
-            )
-        };
-    }
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                ((*strm).next_in as *const ()) as *const u8,
-                ((*state).x.next as *mut ()) as *mut u8,
-                ((*strm).avail_in as size_t) as usize,
-            )
-        };
-    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(
+            (*strm).next_in as *const u8,
+            (*state).x.next,
+            (*strm).avail_in as usize,
+        )
+    };
     unsafe {
         (*state).x.have = (*strm).avail_in;
         (*strm).avail_in = 0;
@@ -675,33 +578,16 @@ fn gz_skip(state: *mut __SlateRecord_gzguts_h_170) -> i32 {
             let __v0: bool = (core::mem::size_of::<i32>() as size_t)
                 == (core::mem::size_of::<off_t>() as size_t)
                 && unsafe { (*state).x.have > gz_intmax() };
-            #[cfg(all(not(target_env = "gnu"), unix))]
-            let n: u32 = unsafe {
-                if __v0 || ((*state).x.have as off_t) > (*state).skip {
-                    (*state).skip as u32
-                } else {
-                    (*state).x.have
-                }
-            };
             #[cfg(target_env = "gnu")]
-            let __v1: bool = (core::mem::size_of::<i32>() as size_t)
+            let __v0: bool = (core::mem::size_of::<i32>() as size_t)
                 == (core::mem::size_of::<off64_t>() as size_t)
                 && unsafe { (*state).x.have > gz_intmax() };
-            #[cfg(target_env = "gnu")]
-            let n: u32 = unsafe {
-                if __v1 || ((*state).x.have as off64_t) > (*state).skip {
-                    (*state).skip as u32
-                } else {
-                    (*state).x.have
-                }
-            };
             #[cfg(windows)]
-            let __v2: bool = (core::mem::size_of::<i32>() as size_t)
+            let __v0: bool = (core::mem::size_of::<i32>() as size_t)
                 == (core::mem::size_of::<i64>() as size_t)
                 && unsafe { (*state).x.have > gz_intmax() };
-            #[cfg(windows)]
             let n: u32 = unsafe {
-                if __v2 || ((*state).x.have as i64) > (*state).skip {
+                if __v0 || ((*state).x.have as z_off64_t) > (*state).skip {
                     (*state).skip as u32
                 } else {
                     (*state).x.have
@@ -710,21 +596,8 @@ fn gz_skip(state: *mut __SlateRecord_gzguts_h_170) -> i32 {
             unsafe {
                 (*state).x.have = (*state).x.have.wrapping_sub(n);
                 (*state).x.next = (*state).x.next.add(n as usize);
-                #[cfg(all(not(target_env = "gnu"), unix))]
-                {
-                    (*state).x.pos += n as off_t;
-                    (*state).skip -= n as off_t;
-                }
-                #[cfg(target_env = "gnu")]
-                {
-                    (*state).x.pos += n as off64_t;
-                    (*state).skip -= n as off64_t;
-                }
-                #[cfg(windows)]
-                {
-                    (*state).x.pos += n as i64;
-                    (*state).skip -= n as i64;
-                }
+                (*state).x.pos += n as z_off64_t;
+                (*state).skip -= n as z_off64_t;
             }
         } else {
             if (unsafe { (*state).eof }) != 0
@@ -791,27 +664,13 @@ fn gz_read(
                 if (unsafe { (*state).x.have }) < n {
                     n = unsafe { (*state).x.have };
                 }
-                #[cfg(any(unix, not(target_arch = "arm")))]
-                {
-                    unsafe {
-                        core::ptr::copy_nonoverlapping(
-                            (((*state).x.next as *const ()) as *const core::ffi::c_void)
-                                as *const u8,
-                            (buf as *mut core::ffi::c_void) as *mut u8,
-                            ((n as size_t) as usize) as usize,
-                        )
-                    };
-                }
-                #[cfg(all(target_arch = "arm", windows))]
-                {
-                    unsafe {
-                        core::ptr::copy_nonoverlapping(
-                            ((*state).x.next as *const ()) as *const u8,
-                            buf as *mut u8,
-                            (n as size_t) as usize,
-                        )
-                    };
-                }
+                unsafe {
+                    core::ptr::copy_nonoverlapping(
+                        (*state).x.next as *const u8,
+                        buf as *mut u8,
+                        n as usize,
+                    )
+                };
                 unsafe {
                     (*state).x.next = (*state).x.next.add(n as usize);
                     (*state).x.have = (*state).x.have.wrapping_sub(n);
@@ -866,18 +725,7 @@ fn gz_read(
             buf = unsafe { (buf as *mut c_char).add(n as usize) as *mut () };
             got = got.wrapping_add(n as size_t);
             unsafe {
-                #[cfg(all(not(target_env = "gnu"), unix))]
-                {
-                    (*state).x.pos += n as off_t;
-                }
-                #[cfg(target_env = "gnu")]
-                {
-                    (*state).x.pos += n as off64_t;
-                }
-                #[cfg(windows)]
-                {
-                    (*state).x.pos += n as i64;
-                }
+                (*state).x.pos += n as z_off64_t;
             }
         }
         if !(len != 0 && err == 0) {
@@ -965,19 +813,7 @@ extern "C-unwind" fn gzfread(
         return 0;
     }
     // read len or fewer bytes to buf, return the number of full items read
-    #[cfg(target_pointer_width = "64")]
-    let __v0: u64 = if len != 0 {
-        gz_read(state, buf, len) / size
-    } else {
-        0
-    };
-    #[cfg(target_pointer_width = "32")]
-    let __v0: u32 = if len != 0 {
-        gz_read(state, buf, len) / size
-    } else {
-        0
-    };
-    __v0
+    if len != 0 { gz_read(state, buf, len) / size } else { 0 }
 }
 
 // -- see zlib.h --
@@ -1149,23 +985,13 @@ extern "C-unwind" fn gzgets(
             } else {
                 unsafe { (*state).x.have }
             };
-            #[cfg(any(unix, not(target_arch = "arm")))]
-            {
-                eol = unsafe {
-                    (memchr(
-                        ((*state).x.next as *const ()) as *const core::ffi::c_void,
-                        (b'\n' as i32) as i32,
-                        (n as size_t) as usize,
-                    ) as *mut ()) as *mut u8
-                };
-            }
-            #[cfg(all(target_arch = "arm", windows))]
-            {
-                eol = unsafe {
-                    memchr((*state).x.next as *const (), b'\n' as i32, n as size_t)
-                        as *mut u8
-                };
-            }
+            eol = unsafe {
+                (memchr(
+                    (*state).x.next as *const core::ffi::c_void,
+                    b'\n' as i32,
+                    n as usize,
+                ) as *mut ()) as *mut u8
+            };
             if !eol.is_null() {
                 n = unsafe {
                     ((eol.offset_from((*state).x.next as *mut u8) as ptrdiff_t) as u32)
@@ -1173,42 +999,17 @@ extern "C-unwind" fn gzgets(
                 };
             }
             // copy through end-of-line, or remainder if not found
-            #[cfg(any(unix, not(target_arch = "arm")))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        (((*state).x.next as *const ()) as *const core::ffi::c_void)
-                            as *const u8,
-                        ((buf as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                        ((n as size_t) as usize) as usize,
-                    )
-                };
-            }
-            #[cfg(all(target_arch = "arm", windows))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        ((*state).x.next as *const ()) as *const u8,
-                        (buf as *mut ()) as *mut u8,
-                        (n as size_t) as usize,
-                    )
-                };
-            }
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    (*state).x.next as *const u8,
+                    buf as *mut u8,
+                    n as usize,
+                )
+            };
             unsafe {
                 (*state).x.have = (*state).x.have.wrapping_sub(n);
                 (*state).x.next = (*state).x.next.add(n as usize);
-                #[cfg(all(not(target_env = "gnu"), unix))]
-                {
-                    (*state).x.pos += n as off_t;
-                }
-                #[cfg(target_env = "gnu")]
-                {
-                    (*state).x.pos += n as off64_t;
-                }
-                #[cfg(windows)]
-                {
-                    (*state).x.pos += n as i64;
-                }
+                (*state).x.pos += n as z_off64_t;
             }
             left = left.wrapping_sub(n);
             buf = unsafe { buf.add(n as usize) };
@@ -1261,38 +1062,16 @@ extern "C-unwind" fn gzclose_r(file: *mut gzFile_s) -> i32 {
     // free memory and close file
     if (unsafe { (*state).size }) != 0 {
         unsafe { inflateEnd(core::ptr::addr_of_mut!((*state).strm)) };
-        #[cfg(any(unix, not(target_arch = "arm")))]
-        {
-            unsafe { free(((*state).out as *mut ()) as *mut core::ffi::c_void) };
-            unsafe { free(((*state).r#in as *mut ()) as *mut core::ffi::c_void) };
-        }
-        #[cfg(all(target_arch = "arm", windows))]
-        {
-            unsafe { free((*state).out as *mut ()) };
-            unsafe { free((*state).r#in as *mut ()) };
-        }
+        unsafe { free((*state).out as *mut core::ffi::c_void) };
+        unsafe { free((*state).r#in as *mut core::ffi::c_void) };
     }
     let err: i32 = if (unsafe { (*state).err }) == -5 { -5 } else { 0 };
     unsafe { gz_error(state, 0i32, core::ptr::null::<c_char>()) };
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        unsafe { free(((*state).path as *mut ()) as *mut core::ffi::c_void) };
-    }
+    unsafe { free((*state).path as *mut core::ffi::c_void) };
     #[cfg(all(not(target_os = "macos"), unix))]
-    let ret: i32 = unsafe { close((*state).fd as i32) as i32 };
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        unsafe { free((*state).path as *mut ()) };
-    }
+    let ret: i32 = unsafe { close((*state).fd) as i32 };
     #[cfg(any(target_os = "macos", windows))]
     let ret: i32 = unsafe { close((*state).fd) };
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        unsafe { free((state as *mut ()) as *mut core::ffi::c_void) };
-    }
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        unsafe { free(state as *mut ()) };
-    }
+    unsafe { free(state as *mut core::ffi::c_void) };
     if ret != 0 { -1 } else { err }
 }

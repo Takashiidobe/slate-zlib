@@ -12,8 +12,7 @@ macro_rules! DO16 {
 
 macro_rules! DO1 {
     ($buf:expr, $i:expr, $adler:expr, $sum2:expr) => {
-        $adler = $adler
-            .wrapping_add(unsafe { (*$buf.offset(($i) as isize) as i32) as c_ulong });
+        $adler = $adler.wrapping_add(unsafe { *$buf.offset(($i) as isize) as c_ulong });
         $sum2 = $sum2.wrapping_add($adler);
     };
 }
@@ -97,7 +96,7 @@ extern "C-unwind" fn adler32_z(
     adler &= 0xffff;
     // in case user likes doing a byte at a time, keep it fast
     if len == 1 {
-        adler = adler.wrapping_add(unsafe { (*buf.add(0) as i32) as c_ulong });
+        adler = adler.wrapping_add(unsafe { *buf.add(0) as c_ulong });
         if adler >= 65521 {
             adler = adler.wrapping_sub(65521);
         }
@@ -121,7 +120,7 @@ extern "C-unwind" fn adler32_z(
             }
             let __v0: *const u8 = buf;
             buf = unsafe { __v0.add(1) };
-            adler = adler.wrapping_add(unsafe { (*__v0 as i32) as c_ulong });
+            adler = adler.wrapping_add(unsafe { *__v0 as c_ulong });
             sum2 = sum2.wrapping_add(adler);
         }
         if adler >= 65521 {
@@ -162,7 +161,7 @@ extern "C-unwind" fn adler32_z(
             }
             let __v7: *const u8 = buf;
             buf = unsafe { __v7.add(1) };
-            adler = adler.wrapping_add(unsafe { (*__v7 as i32) as c_ulong });
+            adler = adler.wrapping_add(unsafe { *__v7 as c_ulong });
             sum2 = sum2.wrapping_add(adler);
         }
         MOD!(adler);
@@ -178,19 +177,15 @@ extern "C-unwind" fn adler32(adler: c_ulong, buf: *const u8, len: u32) -> c_ulon
 }
 
 #[cfg(all(not(target_env = "gnu"), unix))]
-type __SlateHoist_adler32_combine_ = off_t;
+type z_off64_t = off_t;
 
 #[cfg(target_env = "gnu")]
-type __SlateHoist_adler32_combine_ = off64_t;
+type z_off64_t = off64_t;
 
 #[cfg(windows)]
-type __SlateHoist_adler32_combine_ = i64;
+type z_off64_t = i64;
 
-fn adler32_combine_(
-    adler1: c_ulong,
-    adler2: c_ulong,
-    mut len2: __SlateHoist_adler32_combine_,
-) -> c_ulong {
+fn adler32_combine_(adler1: c_ulong, adler2: c_ulong, mut len2: z_off64_t) -> c_ulong {
     let mut sum1: c_ulong = 0;
     let mut sum2: c_ulong = 0;
     // for negative len, return invalid adler32 as a clue for debugging
@@ -227,16 +222,16 @@ fn adler32_combine_(
 }
 
 #[cfg(unix)]
-type __SlateParam_adler32_combine_2 = off_t;
+type z_off_t = off_t;
 
 #[cfg(windows)]
-type __SlateParam_adler32_combine_2 = i64;
+type z_off_t = i64;
 
 #[unsafe(no_mangle)]
 extern "C-unwind" fn adler32_combine(
     adler1: c_ulong,
     adler2: c_ulong,
-    len2: __SlateParam_adler32_combine_2,
+    len2: z_off_t,
 ) -> c_ulong {
     #[cfg(not(target_env = "gnu"))]
     {
@@ -248,20 +243,11 @@ extern "C-unwind" fn adler32_combine(
     }
 }
 
-#[cfg(all(not(target_env = "gnu"), unix))]
-type __SlateHoist_adler32_combine64 = off_t;
-
-#[cfg(target_env = "gnu")]
-type __SlateHoist_adler32_combine64 = off64_t;
-
-#[cfg(windows)]
-type __SlateHoist_adler32_combine64 = i64;
-
 #[unsafe(no_mangle)]
 extern "C-unwind" fn adler32_combine64(
     adler1: c_ulong,
     adler2: c_ulong,
-    len2: __SlateHoist_adler32_combine64,
+    len2: z_off64_t,
 ) -> c_ulong {
     adler32_combine_(adler1, adler2, len2)
 }

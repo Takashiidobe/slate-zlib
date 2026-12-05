@@ -144,8 +144,8 @@ macro_rules! INSERT_STRING {
     ($s:expr, $str:expr, $match_head:expr) => {
         unsafe {
             (*$s).ins_h = ((*$s).ins_h << (*$s).hash_shift
-                ^ ((*(*$s).window.add($str.wrapping_add((3i32 - 1i32) as u32) as usize)
-                    as i32) as u32)) & (*$s).hash_mask;
+                ^ (*(*$s).window.add($str.wrapping_add((3i32 - 1i32) as u32) as usize)
+                    as u32)) & (*$s).hash_mask;
         }
         let __v: u16 = unsafe { *(*$s).head.add((*$s).ins_h as usize) };
         unsafe {
@@ -163,8 +163,8 @@ macro_rules! INSERT_STRING {
     ($s:expr, $str:expr, $match_head:expr) => {
         unsafe {
             (*$s).ins_h = ((*$s).ins_h << (*$s).hash_shift
-                ^ ((*(*$s).window.add($str.wrapping_add((3i32 - 1i32) as u32) as usize)
-                    as i32) as u32)) & (*$s).hash_mask;
+                ^ (*(*$s).window.add($str.wrapping_add((3i32 - 1i32) as u32) as usize)
+                    as u32)) & (*$s).hash_mask;
         }
         $match_head = unsafe { *(*$s).head.add((*$s).ins_h as usize) as u32 };
         unsafe {
@@ -278,12 +278,12 @@ macro_rules! _tr_tally_dist {
                 .as_mut_ptr()
                 .offset(
                     ((*(core::ptr::addr_of!(_length_code) as *const u8)
-                        .offset((len as i32) as isize) as i32) + 256 + 1) as isize,
+                        .offset(len as isize) as i32) + 256 + 1) as isize,
                 )).fc.freq = (((*(*$s).dyn_ltree
                 .as_mut_ptr()
                 .offset(
                     ((*(core::ptr::addr_of!(_length_code) as *const u8)
-                        .offset((len as i32) as isize) as i32) + 256 + 1) as isize,
+                        .offset(len as isize) as i32) + 256 + 1) as isize,
                 )).fc.freq as i32) + 1) as u16;
             (*(*$s).dyn_dtree.as_mut_ptr().offset(d_code!(dist) as isize)).fc.freq = (((*(*$s).dyn_dtree
                 .as_mut_ptr()
@@ -314,12 +314,12 @@ macro_rules! _tr_tally_dist {
                 .as_mut_ptr()
                 .offset(
                     ((*(core::ptr::addr_of!(_length_code) as *const u8)
-                        .offset((len as i32) as isize) as i32) + 256 + 1) as isize,
+                        .offset(len as isize) as i32) + 256 + 1) as isize,
                 )).fc.freq = (((*(*$s).dyn_ltree
                 .as_mut_ptr()
                 .offset(
                     ((*(core::ptr::addr_of!(_length_code) as *const u8)
-                        .offset((len as i32) as isize) as i32) + 256 + 1) as isize,
+                        .offset(len as isize) as i32) + 256 + 1) as isize,
                 )).fc.freq as i32) + 1) as u16;
             (*(*$s).dyn_dtree.as_mut_ptr().offset(d_code!(dist) as isize)).fc.freq = (((*(*$s).dyn_dtree
                 .as_mut_ptr()
@@ -372,9 +372,9 @@ macro_rules! _tr_tally_lit {
         unsafe {
             (*__v8).sym_next = __v9.wrapping_add(1);
             *__v7.add(__v9 as usize) = cc;
-            (*(*$s).dyn_ltree.as_mut_ptr().offset((cc as i32) as isize)).fc.freq = (((*(*$s).dyn_ltree
+            (*(*$s).dyn_ltree.as_mut_ptr().offset(cc as isize)).fc.freq = (((*(*$s).dyn_ltree
                 .as_mut_ptr()
-                .offset((cc as i32) as isize)).fc.freq as i32) + 1) as u16;
+                .offset(cc as isize)).fc.freq as i32) + 1) as u16;
         }
         $flush = unsafe { ((*$s).sym_next == (*$s).sym_end) as i32 };
     };
@@ -393,9 +393,9 @@ macro_rules! _tr_tally_lit {
         unsafe {
             (*__v2).sym_next = __v3.wrapping_add(1);
             *__v.add(__v3 as usize) = cc;
-            (*(*$s).dyn_ltree.as_mut_ptr().offset((cc as i32) as isize)).fc.freq = (((*(*$s).dyn_ltree
+            (*(*$s).dyn_ltree.as_mut_ptr().offset(cc as isize)).fc.freq = (((*(*$s).dyn_ltree
                 .as_mut_ptr()
-                .offset((cc as i32) as isize)).fc.freq as i32) + 1) as u16;
+                .offset(cc as isize)).fc.freq as i32) + 1) as u16;
         }
         $flush = unsafe { ((*$s).sym_next == (*$s).sym_end) as i32 };
     };
@@ -439,20 +439,6 @@ macro_rules! put_byte {
     };
 }
 
-#[cfg(any(unix, not(target_arch = "arm")))]
-macro_rules! zmemzero__2 {
-    ($dest:expr, $len:expr) => {
-        unsafe {
-            core::ptr::write_bytes(
-                ((($dest) as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (0i32 as i32) as u8,
-                ((($len) as size_t) as usize) as usize,
-            )
-        };
-    };
-}
-
-#[cfg(all(target_arch = "arm", windows))]
 macro_rules! zmemzero__2 {
     ($dest:expr, $len:expr) => {
         unsafe {
@@ -472,7 +458,7 @@ mod __slate_oldnames {
 }
 
 unsafe extern "C" {
-    static mut z_errmsg: [*mut c_char; 10];
+    static z_errmsg: [*mut c_char; 10];
     fn adler32(arg0: c_ulong, arg1: *const u8, arg2: u32) -> c_ulong;
     fn zcalloc(arg0: *mut (), arg1: u32, arg2: u32) -> *mut ();
     fn zcfree(arg0: *mut (), arg1: *mut ());
@@ -509,25 +495,14 @@ unsafe extern "C" {
 
 #[cfg(not(feature = "zlib-debug"))]
 unsafe extern "C" {
-    static mut _length_code: [u8; 0];
-    static mut _dist_code: [u8; 0];
+    static _length_code: [u8; 0];
+    static _dist_code: [u8; 0];
 }
 
 #[cfg(not(feature = "no-gzip"))]
 unsafe extern "C" {
     fn crc32(arg0: c_ulong, arg1: *const u8, arg2: u32) -> c_ulong;
     fn crc32_z(arg0: c_ulong, arg1: *const u8, arg2: size_t) -> c_ulong;
-}
-
-#[cfg(all(target_arch = "arm", windows, feature = "zlib-debug"))]
-unsafe extern "C" {
-    fn memcmp(arg0: *const (), arg1: *const (), arg2: size_t) -> i32;
-}
-
-#[cfg(all(target_arch = "arm", windows, not(feature = "zlib-debug")))]
-unsafe extern "C" {
-    fn memcpy(arg0: *mut (), arg1: *const (), arg2: size_t) -> *mut ();
-    fn memset(arg0: *mut (), arg1: i32, arg2: size_t) -> *mut ();
 }
 
 use core::ffi::c_char;
@@ -960,11 +935,11 @@ fn slide_hash(s: *mut internal_state) {
     }
 }
 
-#[cfg(all(any(unix, not(target_arch = "arm")), feature = "zlib-debug"))]
+#[cfg(feature = "zlib-debug")]
 use slate_support::memcmp;
-#[cfg(any(target_os = "freebsd", all(not(any(target_os = "freebsd", all(target_arch = "arm", windows))), not(feature = "zlib-debug"))))]
+#[cfg(any(target_os = "freebsd", all(not(target_os = "freebsd"), not(feature = "zlib-debug"))))]
 use slate_support::memcpy;
-#[cfg(any(target_os = "freebsd", all(not(any(target_os = "freebsd", all(target_arch = "arm", windows))), not(feature = "zlib-debug"))))]
+#[cfg(any(target_os = "freebsd", all(not(target_os = "freebsd"), not(feature = "zlib-debug"))))]
 use slate_support::memset;
 
 #[cfg(all(target_arch = "aarch64", target_os = "freebsd"))]
@@ -992,27 +967,9 @@ fn read_buf(strm: *mut z_stream_s, buf: *mut u8, size: u32) -> u32 {
     unsafe {
         (*strm).avail_in = (*strm).avail_in.wrapping_sub(len);
     }
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (((*strm).next_in as *const ()) as *const core::ffi::c_void)
-                    as *const u8,
-                ((buf as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                ((len as size_t) as usize) as usize,
-            )
-        };
-    }
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                ((*strm).next_in as *const ()) as *const u8,
-                (buf as *mut ()) as *mut u8,
-                (len as size_t) as usize,
-            )
-        };
-    }
+    unsafe {
+        core::ptr::copy_nonoverlapping((*strm).next_in as *const u8, buf, len as usize)
+    };
     if (unsafe { (*(*strm).state).wrap }) == 1 {
         unsafe {
             (*strm).adler = adler32((*strm).adler, buf as *const u8, len);
@@ -1071,27 +1028,13 @@ fn fill_window(s: *mut internal_state) {
         // If the window is almost full and there is insufficient lookahead,
         // move the upper half to the lower one to make room in the upper half.
         if (unsafe { (*s).strstart }) >= wsize.wrapping_add(MAX_DIST!(s)) {
-            #[cfg(any(unix, not(target_arch = "arm")))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        (((*s).window.add(wsize as usize) as *const ())
-                            as *const core::ffi::c_void) as *const u8,
-                        (((*s).window as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                        (((wsize as u32).wrapping_sub(more) as size_t) as usize) as usize,
-                    )
-                };
-            }
-            #[cfg(all(target_arch = "arm", windows))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        ((*s).window.add(wsize as usize) as *const ()) as *const u8,
-                        ((*s).window as *mut ()) as *mut u8,
-                        ((wsize as u32).wrapping_sub(more) as size_t) as usize,
-                    )
-                };
-            }
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    (*s).window.add(wsize as usize) as *const u8,
+                    (*s).window,
+                    (wsize as u32).wrapping_sub(more) as usize,
+                )
+            };
             unsafe {
                 (*s).match_start = (*s).match_start.wrapping_sub(wsize);
                 (*s).strstart = (*s).strstart.wrapping_sub(wsize);
@@ -1574,33 +1517,16 @@ extern "C-unwind" fn deflateGetDictionary(
         len = unsafe { (*s).w_size };
     }
     if !dictionary.is_null() && len != 0 {
-        #[cfg(any(unix, not(target_arch = "arm")))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    (((*s).window
-                        .add((*s).strstart as usize)
-                        .add((*s).lookahead as usize)
-                        .sub(len as usize) as *const ()) as *const core::ffi::c_void)
-                        as *const u8,
-                    ((dictionary as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                    ((len as size_t) as usize) as usize,
-                )
-            };
-        }
-        #[cfg(all(target_arch = "arm", windows))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    ((*s).window
-                        .add((*s).strstart as usize)
-                        .add((*s).lookahead as usize)
-                        .sub(len as usize) as *const ()) as *const u8,
-                    (dictionary as *mut ()) as *mut u8,
-                    (len as size_t) as usize,
-                )
-            };
-        }
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                (*s).window
+                    .add((*s).strstart as usize)
+                    .add((*s).lookahead as usize)
+                    .sub(len as usize) as *const u8,
+                dictionary,
+                len as usize,
+            )
+        };
     }
     if !dictLength.is_null() {
         unsafe {
@@ -1633,28 +1559,15 @@ extern "C-unwind" fn deflateResetKeep(strm: *mut z_stream_s) -> i32 {
             (*s).wrap = -(*s).wrap;
         } // was made negative by deflate(..., Z_FINISH);
     }
-    #[cfg(not(feature = "no-gzip"))]
-    {
-        unsafe {
-            (*s).status = if (*s).wrap == 2 { 57 } else { 42 };
-        }
-    }
-    #[cfg(all(target_pointer_width = "64", unix, not(feature = "no-gzip")))]
-    let __v0: u64 = if (unsafe { (*s).wrap }) == 2 {
-        unsafe { crc32(0 as c_ulong, core::ptr::null::<u8>(), 0u32) }
-    } else {
-        unsafe { adler32(0 as c_ulong, core::ptr::null::<u8>(), 0u32) }
-    };
-    #[cfg(all(any(target_pointer_width = "32", windows), not(feature = "no-gzip")))]
-    let __v0: u32 = if (unsafe { (*s).wrap }) == 2 {
-        unsafe { crc32(0 as c_ulong, core::ptr::null::<u8>(), 0u32) }
-    } else {
-        unsafe { adler32(0 as c_ulong, core::ptr::null::<u8>(), 0u32) }
-    };
     unsafe {
         #[cfg(not(feature = "no-gzip"))]
         {
-            (*strm).adler = __v0;
+            (*s).status = if (*s).wrap == 2 { 57 } else { 42 };
+            (*strm).adler = if (*s).wrap == 2 {
+                crc32(0 as c_ulong, core::ptr::null::<u8>(), 0u32)
+            } else {
+                adler32(0 as c_ulong, core::ptr::null::<u8>(), 0u32)
+            };
         }
         #[cfg(feature = "no-gzip")]
         {
@@ -2085,7 +1998,7 @@ extern "C-unwind" fn deflateBound_z(strm: *mut z_stream_s, sourceLen: size_t) ->
 #[unsafe(no_mangle)]
 extern "C-unwind" fn deflateBound(strm: *mut z_stream_s, sourceLen: c_ulong) -> c_ulong {
     let bound: size_t = deflateBound_z(strm, sourceLen as size_t);
-    #[cfg(any(unix, target_pointer_width = "32"))]
+    #[cfg(any(unix, target_arch = "x86"))]
     {
         return if (bound as c_ulong) != (bound as c_ulong) {
             -1i32 as c_ulong
@@ -2093,7 +2006,7 @@ extern "C-unwind" fn deflateBound(strm: *mut z_stream_s, sourceLen: c_ulong) -> 
             bound as c_ulong
         };
     }
-    #[cfg(all(target_pointer_width = "64", windows))]
+    #[cfg(not(any(unix, target_arch = "x86")))]
     {
         return if ((bound as c_ulong) as size_t) != bound {
             -1i32 as c_ulong
@@ -2128,27 +2041,13 @@ fn flush_pending(strm: *mut z_stream_s) {
     if len == 0 {
         return;
     }
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (((*s).pending_out as *const ()) as *const core::ffi::c_void)
-                    as *const u8,
-                (((*strm).next_out as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                ((len as size_t) as usize) as usize,
-            )
-        };
-    }
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                ((*s).pending_out as *const ()) as *const u8,
-                ((*strm).next_out as *mut ()) as *mut u8,
-                (len as size_t) as usize,
-            )
-        };
-    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(
+            (*s).pending_out as *const u8,
+            (*strm).next_out,
+            len as usize,
+        )
+    };
     unsafe {
         (*strm).next_out = (*strm).next_out.add(len as usize);
         (*s).pending_out = (*s).pending_out.add(len as usize);
@@ -2377,30 +2276,13 @@ extern "C-unwind" fn deflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                     let copy: c_ulong = unsafe {
                         (*s).pending_buf_size.wrapping_sub((*s).pending)
                     };
-                    #[cfg(any(unix, not(target_arch = "arm")))]
-                    {
-                        unsafe {
-                            core::ptr::copy_nonoverlapping(
-                                (((*(*s).gzhead).extra.add((*s).gzindex as usize)
-                                    as *const ()) as *const core::ffi::c_void) as *const u8,
-                                (((*s).pending_buf.add((*s).pending as usize) as *mut ())
-                                    as *mut core::ffi::c_void) as *mut u8,
-                                ((copy as size_t) as usize) as usize,
-                            )
-                        };
-                    }
-                    #[cfg(all(target_arch = "arm", windows))]
-                    {
-                        unsafe {
-                            core::ptr::copy_nonoverlapping(
-                                ((*(*s).gzhead).extra.add((*s).gzindex as usize)
-                                    as *const ()) as *const u8,
-                                ((*s).pending_buf.add((*s).pending as usize) as *mut ())
-                                    as *mut u8,
-                                (copy as size_t) as usize,
-                            )
-                        };
-                    }
+                    unsafe {
+                        core::ptr::copy_nonoverlapping(
+                            (*(*s).gzhead).extra.add((*s).gzindex as usize) as *const u8,
+                            (*s).pending_buf.add((*s).pending as usize),
+                            copy as usize,
+                        )
+                    };
                     unsafe {
                         (*s).pending = (*s).pending_buf_size;
                     }
@@ -2418,30 +2300,13 @@ extern "C-unwind" fn deflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                     beg = 0;
                     left = left.wrapping_sub(copy);
                 }
-                #[cfg(any(unix, not(target_arch = "arm")))]
-                {
-                    unsafe {
-                        core::ptr::copy_nonoverlapping(
-                            (((*(*s).gzhead).extra.add((*s).gzindex as usize)
-                                as *const ()) as *const core::ffi::c_void) as *const u8,
-                            (((*s).pending_buf.add((*s).pending as usize) as *mut ())
-                                as *mut core::ffi::c_void) as *mut u8,
-                            ((left as size_t) as usize) as usize,
-                        )
-                    };
-                }
-                #[cfg(all(target_arch = "arm", windows))]
-                {
-                    unsafe {
-                        core::ptr::copy_nonoverlapping(
-                            ((*(*s).gzhead).extra.add((*s).gzindex as usize)
-                                as *const ()) as *const u8,
-                            ((*s).pending_buf.add((*s).pending as usize) as *mut ())
-                                as *mut u8,
-                            (left as size_t) as usize,
-                        )
-                    };
-                }
+                unsafe {
+                    core::ptr::copy_nonoverlapping(
+                        (*(*s).gzhead).extra.add((*s).gzindex as usize) as *const u8,
+                        (*s).pending_buf.add((*s).pending as usize),
+                        left as usize,
+                    )
+                };
                 unsafe {
                     (*s).pending = (*s).pending.wrapping_add(left);
                 }
@@ -2562,25 +2427,15 @@ extern "C-unwind" fn deflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
     // Start a new block or continue the current one.
     if (unsafe { (*strm).avail_in }) != 0 || (unsafe { (*s).lookahead }) != 0
         || flush != 0 && (unsafe { (*s).status }) != 666 {
-        let __v90: u32 = if (unsafe { (*s).level }) == 0 {
+        let bstate: u32 = if (unsafe { (*s).level }) == 0 {
             deflate_stored(s, flush)
+        } else if (unsafe { (*s).strategy }) == 2 {
+            deflate_huff(s, flush)
+        } else if (unsafe { (*s).strategy }) == 3 {
+            deflate_rle(s, flush)
         } else {
-            let __v91: u32 = if (unsafe { (*s).strategy }) == 2 {
-                deflate_huff(s, flush)
-            } else {
-                let __v92: u32 = if (unsafe { (*s).strategy }) == 3 {
-                    deflate_rle(s, flush)
-                } else {
-                    unsafe {
-                        configuration_table.0[(*s).level as usize].func
-                            .unwrap()(s, flush)
-                    }
-                };
-                __v92
-            };
-            __v91
+            unsafe { configuration_table.0[(*s).level as usize].func.unwrap()(s, flush) }
         };
-        let bstate: u32 = __v90;
         if bstate == finish_started || bstate == finish_done {
             unsafe {
                 (*s).status = 666;
@@ -2703,26 +2558,13 @@ extern "C-unwind" fn deflateCopy(dest: *mut z_stream_s, source: *mut z_stream_s)
         return -2;
     }
     let ss: *mut internal_state = unsafe { (*source).state };
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                ((source as *const ()) as *const core::ffi::c_void) as *const u8,
-                ((dest as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                ((core::mem::size_of::<z_stream_s>() as size_t) as usize) as usize,
-            )
-        };
-    }
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (source as *const ()) as *const u8,
-                (dest as *mut ()) as *mut u8,
-                (core::mem::size_of::<z_stream_s>() as size_t) as usize,
-            )
-        };
-    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(
+            source as *const u8,
+            dest as *mut u8,
+            (core::mem::size_of::<z_stream_s>() as size_t) as usize,
+        )
+    };
     let ds: *mut internal_state = ZALLOC__2!(
         dest,
         1i32,
@@ -2735,26 +2577,13 @@ extern "C-unwind" fn deflateCopy(dest: *mut z_stream_s, source: *mut z_stream_s)
     unsafe {
         (*dest).state = ds;
     }
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                ((ss as *const ()) as *const core::ffi::c_void) as *const u8,
-                ((ds as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                ((core::mem::size_of::<internal_state>() as size_t) as usize) as usize,
-            )
-        };
-    }
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (ss as *const ()) as *const u8,
-                (ds as *mut ()) as *mut u8,
-                (core::mem::size_of::<internal_state>() as size_t) as usize,
-            )
-        };
-    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(
+            ss as *const u8,
+            ds as *mut u8,
+            (core::mem::size_of::<internal_state>() as size_t) as usize,
+        )
+    };
     unsafe {
         (*ds).strm = dest;
         (*ds).window = ZALLOC!(
@@ -2786,95 +2615,57 @@ extern "C-unwind" fn deflateCopy(dest: *mut z_stream_s, source: *mut z_stream_s)
         return -4;
     }
     // following zmemcpy's do not work for 16-bit MSDOS
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (((*ss).window as *const ()) as *const core::ffi::c_void) as *const u8,
-                (((*ds).window as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (((*ss).high_water as size_t) as usize) as usize,
-            )
-        };
-    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(
+            (*ss).window as *const u8,
+            (*ds).window,
+            (*ss).high_water as usize,
+        )
+    };
     #[cfg(target_pointer_width = "64")]
     {
         unsafe {
             core::ptr::copy_nonoverlapping(
-                (((*ss).prev as *const ()) as *const core::ffi::c_void) as *const u8,
-                (((*ds).prev as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (((if (*ss).slid != 0
-                        || (*ss).strstart.wrapping_sub((*ss).insert) > (*ds).w_size {
-                        (*ds).w_size
-                    } else {
-                        (*ss).strstart.wrapping_sub((*ss).insert)
-                    }) as size_t)
-                    .wrapping_mul(core::mem::size_of::<u16>() as size_t) as usize)
-                    as usize,
-            )
-        };
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (((*ss).head as *const ()) as *const core::ffi::c_void) as *const u8,
-                (((*ds).head as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (((*ds).hash_size as size_t)
-                    .wrapping_mul(core::mem::size_of::<u16>() as size_t) as usize)
-                    as usize,
-            )
-        };
-    }
-    #[cfg(any(all(target_arch = "arm", unix), target_arch = "x86"))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (((*ss).prev as *const ()) as *const core::ffi::c_void) as *const u8,
-                (((*ds).prev as *mut ()) as *mut core::ffi::c_void) as *mut u8,
+                (*ss).prev as *const u8,
+                (*ds).prev as *mut u8,
                 ((if (*ss).slid != 0
                         || (*ss).strstart.wrapping_sub((*ss).insert) > (*ds).w_size {
                         (*ds).w_size
                     } else {
                         (*ss).strstart.wrapping_sub((*ss).insert)
-                    }
-                    .wrapping_mul(core::mem::size_of::<u16>() as u32) as size_t)
-                    as usize) as usize,
+                    }) as size_t)
+                    .wrapping_mul(core::mem::size_of::<u16>() as size_t) as usize,
             )
         };
         unsafe {
             core::ptr::copy_nonoverlapping(
-                (((*ss).head as *const ()) as *const core::ffi::c_void) as *const u8,
-                (((*ds).head as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (((*ds).hash_size.wrapping_mul(core::mem::size_of::<u16>() as u32)
-                    as size_t) as usize) as usize,
+                (*ss).head as *const u8,
+                (*ds).head as *mut u8,
+                ((*ds).hash_size as size_t)
+                    .wrapping_mul(core::mem::size_of::<u16>() as size_t) as usize,
             )
         };
     }
-    #[cfg(all(target_arch = "arm", windows))]
+    #[cfg(target_pointer_width = "32")]
     {
         unsafe {
             core::ptr::copy_nonoverlapping(
-                ((*ss).window as *const ()) as *const u8,
-                ((*ds).window as *mut ()) as *mut u8,
-                ((*ss).high_water as size_t) as usize,
-            )
-        };
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                ((*ss).prev as *const ()) as *const u8,
-                ((*ds).prev as *mut ()) as *mut u8,
-                (if (*ss).slid != 0
+                (*ss).prev as *const u8,
+                (*ds).prev as *mut u8,
+                if (*ss).slid != 0
                         || (*ss).strstart.wrapping_sub((*ss).insert) > (*ds).w_size {
                         (*ds).w_size
                     } else {
                         (*ss).strstart.wrapping_sub((*ss).insert)
                     }
-                    .wrapping_mul(core::mem::size_of::<u16>() as u32) as size_t) as usize,
+                    .wrapping_mul(core::mem::size_of::<u16>() as u32) as usize,
             )
         };
         unsafe {
             core::ptr::copy_nonoverlapping(
-                ((*ss).head as *const ()) as *const u8,
-                ((*ds).head as *mut ()) as *mut u8,
-                ((*ds).hash_size.wrapping_mul(core::mem::size_of::<u16>() as u32)
-                    as size_t) as usize,
+                (*ss).head as *const u8,
+                (*ds).head as *mut u8,
+                (*ds).hash_size.wrapping_mul(core::mem::size_of::<u16>() as u32) as usize,
             )
         };
     }
@@ -2885,27 +2676,13 @@ extern "C-unwind" fn deflateCopy(dest: *mut z_stream_s, source: *mut z_stream_s)
                     as ptrdiff_t) as isize,
             );
     }
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (((*ss).pending_out as *const ()) as *const core::ffi::c_void)
-                    as *const u8,
-                (((*ds).pending_out as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (((*ss).pending as size_t) as usize) as usize,
-            )
-        };
-    }
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                ((*ss).pending_out as *const ()) as *const u8,
-                ((*ds).pending_out as *mut ()) as *mut u8,
-                ((*ss).pending as size_t) as usize,
-            )
-        };
-    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(
+            (*ss).pending_out as *const u8,
+            (*ds).pending_out,
+            (*ss).pending as usize,
+        )
+    };
     unsafe {
         #[cfg(feature = "lit-mem")]
         {
@@ -2922,70 +2699,40 @@ extern "C-unwind" fn deflateCopy(dest: *mut z_stream_s, source: *mut z_stream_s)
     {
         unsafe {
             core::ptr::copy_nonoverlapping(
-                (((*ss).d_buf as *const ()) as *const core::ffi::c_void) as *const u8,
-                (((*ds).d_buf as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (((*ss).sym_next as size_t)
-                    .wrapping_mul(core::mem::size_of::<u16>() as size_t) as usize)
-                    as usize,
+                (*ss).d_buf as *const u8,
+                (*ds).d_buf as *mut u8,
+                ((*ss).sym_next as size_t)
+                    .wrapping_mul(core::mem::size_of::<u16>() as size_t) as usize,
             )
         };
     }
-    #[cfg(all(any(all(target_arch = "arm", unix), target_arch = "x86"), feature = "lit-mem"))]
+    #[cfg(all(target_pointer_width = "32", feature = "lit-mem"))]
     {
         unsafe {
             core::ptr::copy_nonoverlapping(
-                (((*ss).d_buf as *const ()) as *const core::ffi::c_void) as *const u8,
-                (((*ds).d_buf as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (((*ss).sym_next.wrapping_mul(core::mem::size_of::<u16>() as u32)
-                    as size_t) as usize) as usize,
+                (*ss).d_buf as *const u8,
+                (*ds).d_buf as *mut u8,
+                (*ss).sym_next.wrapping_mul(core::mem::size_of::<u16>() as u32) as usize,
             )
         };
     }
-    #[cfg(all(any(unix, not(target_arch = "arm")), feature = "lit-mem"))]
+    #[cfg(feature = "lit-mem")]
     {
         unsafe {
             core::ptr::copy_nonoverlapping(
-                (((*ss).l_buf as *const ()) as *const core::ffi::c_void) as *const u8,
-                (((*ds).l_buf as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (((*ss).sym_next as size_t) as usize) as usize,
+                (*ss).l_buf as *const u8,
+                (*ds).l_buf,
+                (*ss).sym_next as usize,
             )
         };
     }
-    #[cfg(all(target_arch = "arm", windows, feature = "lit-mem"))]
+    #[cfg(not(feature = "lit-mem"))]
     {
         unsafe {
             core::ptr::copy_nonoverlapping(
-                ((*ss).d_buf as *const ()) as *const u8,
-                ((*ds).d_buf as *mut ()) as *mut u8,
-                ((*ss).sym_next.wrapping_mul(core::mem::size_of::<u16>() as u32)
-                    as size_t) as usize,
-            )
-        };
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                ((*ss).l_buf as *const ()) as *const u8,
-                ((*ds).l_buf as *mut ()) as *mut u8,
-                ((*ss).sym_next as size_t) as usize,
-            )
-        };
-    }
-    #[cfg(all(any(unix, not(target_arch = "arm")), not(feature = "lit-mem")))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (((*ss).sym_buf as *const ()) as *const core::ffi::c_void) as *const u8,
-                (((*ds).sym_buf as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (((*ss).sym_next as size_t) as usize) as usize,
-            )
-        };
-    }
-    #[cfg(all(target_arch = "arm", windows, not(feature = "lit-mem")))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                ((*ss).sym_buf as *const ()) as *const u8,
-                ((*ds).sym_buf as *mut ()) as *mut u8,
-                ((*ss).sym_next as size_t) as usize,
+                (*ss).sym_buf as *const u8,
+                (*ds).sym_buf,
+                (*ss).sym_next as usize,
             )
         };
     }
@@ -3050,17 +2797,14 @@ fn longest_match(s: *mut internal_state, mut cur_match: u32) -> u32 {
         // conditional jumps will be made that depend on those values.
         // However the length of the match is limited to the lookahead, so
         // the output of deflate is not affected by the uninitialized values.
-        let __v0: bool = if (unsafe { *r#match.offset(best_len as isize) as i32 })
-            != (scan_end as i32)
+        if !((unsafe { *r#match.offset(best_len as isize) as i32 }) != (scan_end as i32)
             || (unsafe { *r#match.offset((best_len - 1) as isize) as i32 })
-                != (scan_end1 as i32) || unsafe { (*r#match as i32) != (*scan as i32) } {
-            true
-        } else {
-            let __v1: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v1;
-            unsafe { (*__v1 as i32) != (*scan.add(1) as i32) }
-        };
-        if !__v0 {
+                != (scan_end1 as i32) || unsafe { (*r#match as i32) != (*scan as i32) }
+            || {
+                let __v0: *mut u8 = unsafe { r#match.add(1) };
+                r#match = __v0;
+                unsafe { (*__v0 as i32) != (*scan.add(1) as i32) }
+            }) {
             // The check at best_len - 1 can be removed because it will be made
             // again later. (This heuristic is not always a win.)
             // It is not necessary to compare scan[2] and match[2] since they
@@ -3071,29 +2815,34 @@ fn longest_match(s: *mut internal_state, mut cur_match: u32) -> u32 {
             // We check for insufficient lookahead only every 8th comparison;
             // the 256th check will be made at strstart + 258.
             loop {
-                let __v4: *mut u8 = unsafe { scan.add(1) };
-                scan = __v4;
-                let __v5: *mut u8 = unsafe { r#match.add(1) };
-                r#match = __v5;
-                let __v6: bool = if unsafe { (*__v4 as i32) == (*__v5 as i32) } {
-                    let __v7: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v7;
-                    let __v8: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v8;
-                    unsafe { (*__v7 as i32) == (*__v8 as i32) }
+                let __v3: *mut u8 = unsafe { scan.add(1) };
+                scan = __v3;
+                let __v4: *mut u8 = unsafe { r#match.add(1) };
+                r#match = __v4;
+                let __v5: bool = if (unsafe { (*__v3 as i32) == (*__v4 as i32) })
+                    && {
+                        let __v6: *mut u8 = unsafe { scan.add(1) };
+                        scan = __v6;
+                        let __v7: *mut u8 = unsafe { r#match.add(1) };
+                        r#match = __v7;
+                        unsafe { (*__v6 as i32) == (*__v7 as i32) }
+                    } {
+                    let __v8: *mut u8 = unsafe { scan.add(1) };
+                    scan = __v8;
+                    let __v9: *mut u8 = unsafe { r#match.add(1) };
+                    r#match = __v9;
+                    unsafe { (*__v8 as i32) == (*__v9 as i32) }
                 } else {
                     false
                 };
-                let __v9: bool = if __v6 {
-                    let __v10: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v10;
-                    let __v11: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v11;
-                    unsafe { (*__v10 as i32) == (*__v11 as i32) }
-                } else {
-                    false
-                };
-                let __v12: bool = if __v9 {
+                let __v10: bool = if __v5
+                    && {
+                        let __v11: *mut u8 = unsafe { scan.add(1) };
+                        scan = __v11;
+                        let __v12: *mut u8 = unsafe { r#match.add(1) };
+                        r#match = __v12;
+                        unsafe { (*__v11 as i32) == (*__v12 as i32) }
+                    } {
                     let __v13: *mut u8 = unsafe { scan.add(1) };
                     scan = __v13;
                     let __v14: *mut u8 = unsafe { r#match.add(1) };
@@ -3102,43 +2851,32 @@ fn longest_match(s: *mut internal_state, mut cur_match: u32) -> u32 {
                 } else {
                     false
                 };
-                let __v15: bool = if __v12 {
-                    let __v16: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v16;
-                    let __v17: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v17;
-                    unsafe { (*__v16 as i32) == (*__v17 as i32) }
+                let __v15: bool = if __v10
+                    && {
+                        let __v16: *mut u8 = unsafe { scan.add(1) };
+                        scan = __v16;
+                        let __v17: *mut u8 = unsafe { r#match.add(1) };
+                        r#match = __v17;
+                        unsafe { (*__v16 as i32) == (*__v17 as i32) }
+                    } {
+                    let __v18: *mut u8 = unsafe { scan.add(1) };
+                    scan = __v18;
+                    let __v19: *mut u8 = unsafe { r#match.add(1) };
+                    r#match = __v19;
+                    unsafe { (*__v18 as i32) == (*__v19 as i32) }
                 } else {
                     false
                 };
-                let __v18: bool = if __v15 {
-                    let __v19: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v19;
-                    let __v20: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v20;
-                    unsafe { (*__v19 as i32) == (*__v20 as i32) }
+                let __v20: bool = if __v15 {
+                    let __v21: *mut u8 = unsafe { scan.add(1) };
+                    scan = __v21;
+                    let __v22: *mut u8 = unsafe { r#match.add(1) };
+                    r#match = __v22;
+                    unsafe { (*__v21 as i32) == (*__v22 as i32) }
                 } else {
                     false
                 };
-                let __v21: bool = if __v18 {
-                    let __v22: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v22;
-                    let __v23: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v23;
-                    unsafe { (*__v22 as i32) == (*__v23 as i32) }
-                } else {
-                    false
-                };
-                let __v24: bool = if __v21 {
-                    let __v25: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v25;
-                    let __v26: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v26;
-                    unsafe { (*__v25 as i32) == (*__v26 as i32) }
-                } else {
-                    false
-                };
-                if !(__v24 && scan < strend) {
+                if !(__v20 && scan < strend) {
                     break;
                 }
             }
@@ -3157,16 +2895,14 @@ fn longest_match(s: *mut internal_state, mut cur_match: u32) -> u32 {
                 scan_end = unsafe { *scan.offset(best_len as isize) };
             }
         }
-        let __v27: u32 = unsafe { *prev.add((cur_match & wmask) as usize) as u32 };
-        cur_match = __v27;
-        let __v28: bool = if __v27 > limit {
-            let __v29: u32 = chain_length.wrapping_sub(1);
-            chain_length = __v29;
-            __v29 != 0
-        } else {
-            false
-        };
-        if !__v28 {
+        let __v23: u32 = unsafe { *prev.add((cur_match & wmask) as usize) as u32 };
+        cur_match = __v23;
+        if !(__v23 > limit
+            && {
+                let __v24: u32 = chain_length.wrapping_sub(1);
+                chain_length = __v24;
+                __v24 != 0
+            }) {
             break;
         }
     }
@@ -3209,43 +2945,46 @@ fn longest_match(s: *mut internal_state, cur_match: u32) -> u32 {
         scan = __v1;
         let __v2: *mut u8 = unsafe { r#match.add(1) };
         r#match = __v2;
-        let __v3: bool = if unsafe { (*__v1 as i32) == (*__v2 as i32) } {
-            let __v4: *mut u8 = unsafe { scan.add(1) };
-            scan = __v4;
-            let __v5: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v5;
-            unsafe { (*__v4 as i32) == (*__v5 as i32) }
+        let __v3: bool = if (unsafe { (*__v1 as i32) == (*__v2 as i32) })
+            && {
+                let __v4: *mut u8 = unsafe { scan.add(1) };
+                scan = __v4;
+                let __v5: *mut u8 = unsafe { r#match.add(1) };
+                r#match = __v5;
+                unsafe { (*__v4 as i32) == (*__v5 as i32) }
+            } {
+            let __v6: *mut u8 = unsafe { scan.add(1) };
+            scan = __v6;
+            let __v7: *mut u8 = unsafe { r#match.add(1) };
+            r#match = __v7;
+            unsafe { (*__v6 as i32) == (*__v7 as i32) }
         } else {
             false
         };
-        let __v6: bool = if __v3 {
-            let __v7: *mut u8 = unsafe { scan.add(1) };
-            scan = __v7;
-            let __v8: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v8;
-            unsafe { (*__v7 as i32) == (*__v8 as i32) }
+        let __v8: bool = if __v3
+            && {
+                let __v9: *mut u8 = unsafe { scan.add(1) };
+                scan = __v9;
+                let __v10: *mut u8 = unsafe { r#match.add(1) };
+                r#match = __v10;
+                unsafe { (*__v9 as i32) == (*__v10 as i32) }
+            } {
+            let __v11: *mut u8 = unsafe { scan.add(1) };
+            scan = __v11;
+            let __v12: *mut u8 = unsafe { r#match.add(1) };
+            r#match = __v12;
+            unsafe { (*__v11 as i32) == (*__v12 as i32) }
         } else {
             false
         };
-        let __v9: bool = if __v6 {
-            let __v10: *mut u8 = unsafe { scan.add(1) };
-            scan = __v10;
-            let __v11: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v11;
-            unsafe { (*__v10 as i32) == (*__v11 as i32) }
-        } else {
-            false
-        };
-        let __v12: bool = if __v9 {
-            let __v13: *mut u8 = unsafe { scan.add(1) };
-            scan = __v13;
-            let __v14: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v14;
-            unsafe { (*__v13 as i32) == (*__v14 as i32) }
-        } else {
-            false
-        };
-        let __v15: bool = if __v12 {
+        let __v13: bool = if __v8
+            && {
+                let __v14: *mut u8 = unsafe { scan.add(1) };
+                scan = __v14;
+                let __v15: *mut u8 = unsafe { r#match.add(1) };
+                r#match = __v15;
+                unsafe { (*__v14 as i32) == (*__v15 as i32) }
+            } {
             let __v16: *mut u8 = unsafe { scan.add(1) };
             scan = __v16;
             let __v17: *mut u8 = unsafe { r#match.add(1) };
@@ -3254,7 +2993,7 @@ fn longest_match(s: *mut internal_state, cur_match: u32) -> u32 {
         } else {
             false
         };
-        let __v18: bool = if __v15 {
+        let __v18: bool = if __v13 {
             let __v19: *mut u8 = unsafe { scan.add(1) };
             scan = __v19;
             let __v20: *mut u8 = unsafe { r#match.add(1) };
@@ -3263,16 +3002,7 @@ fn longest_match(s: *mut internal_state, cur_match: u32) -> u32 {
         } else {
             false
         };
-        let __v21: bool = if __v18 {
-            let __v22: *mut u8 = unsafe { scan.add(1) };
-            scan = __v22;
-            let __v23: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v23;
-            unsafe { (*__v22 as i32) == (*__v23 as i32) }
-        } else {
-            false
-        };
-        if !(__v21 && scan < strend) {
+        if !(__v18 && scan < strend) {
             break;
         }
     }
@@ -3359,17 +3089,14 @@ fn longest_match(s: *mut internal_state, mut cur_match: u32) -> u32 {
         // conditional jumps will be made that depend on those values.
         // However the length of the match is limited to the lookahead, so
         // the output of deflate is not affected by the uninitialized values.
-        let __v0: bool = if (unsafe { *r#match.offset(best_len as isize) as i32 })
-            != (scan_end as i32)
+        if !((unsafe { *r#match.offset(best_len as isize) as i32 }) != (scan_end as i32)
             || (unsafe { *r#match.offset((best_len - 1) as isize) as i32 })
-                != (scan_end1 as i32) || unsafe { (*r#match as i32) != (*scan as i32) } {
-            true
-        } else {
-            let __v1: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v1;
-            unsafe { (*__v1 as i32) != (*scan.add(1) as i32) }
-        };
-        if !__v0 {
+                != (scan_end1 as i32) || unsafe { (*r#match as i32) != (*scan as i32) }
+            || {
+                let __v0: *mut u8 = unsafe { r#match.add(1) };
+                r#match = __v0;
+                unsafe { (*__v0 as i32) != (*scan.add(1) as i32) }
+            }) {
             // The check at best_len - 1 can be removed because it will be made
             // again later. (This heuristic is not always a win.)
             // It is not necessary to compare scan[2] and match[2] since they
@@ -3386,29 +3113,34 @@ fn longest_match(s: *mut internal_state, mut cur_match: u32) -> u32 {
             // We check for insufficient lookahead only every 8th comparison;
             // the 256th check will be made at strstart + 258.
             loop {
-                let __v4: *mut u8 = unsafe { scan.add(1) };
-                scan = __v4;
-                let __v5: *mut u8 = unsafe { r#match.add(1) };
-                r#match = __v5;
-                let __v6: bool = if unsafe { (*__v4 as i32) == (*__v5 as i32) } {
-                    let __v7: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v7;
-                    let __v8: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v8;
-                    unsafe { (*__v7 as i32) == (*__v8 as i32) }
+                let __v3: *mut u8 = unsafe { scan.add(1) };
+                scan = __v3;
+                let __v4: *mut u8 = unsafe { r#match.add(1) };
+                r#match = __v4;
+                let __v5: bool = if (unsafe { (*__v3 as i32) == (*__v4 as i32) })
+                    && {
+                        let __v6: *mut u8 = unsafe { scan.add(1) };
+                        scan = __v6;
+                        let __v7: *mut u8 = unsafe { r#match.add(1) };
+                        r#match = __v7;
+                        unsafe { (*__v6 as i32) == (*__v7 as i32) }
+                    } {
+                    let __v8: *mut u8 = unsafe { scan.add(1) };
+                    scan = __v8;
+                    let __v9: *mut u8 = unsafe { r#match.add(1) };
+                    r#match = __v9;
+                    unsafe { (*__v8 as i32) == (*__v9 as i32) }
                 } else {
                     false
                 };
-                let __v9: bool = if __v6 {
-                    let __v10: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v10;
-                    let __v11: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v11;
-                    unsafe { (*__v10 as i32) == (*__v11 as i32) }
-                } else {
-                    false
-                };
-                let __v12: bool = if __v9 {
+                let __v10: bool = if __v5
+                    && {
+                        let __v11: *mut u8 = unsafe { scan.add(1) };
+                        scan = __v11;
+                        let __v12: *mut u8 = unsafe { r#match.add(1) };
+                        r#match = __v12;
+                        unsafe { (*__v11 as i32) == (*__v12 as i32) }
+                    } {
                     let __v13: *mut u8 = unsafe { scan.add(1) };
                     scan = __v13;
                     let __v14: *mut u8 = unsafe { r#match.add(1) };
@@ -3417,43 +3149,32 @@ fn longest_match(s: *mut internal_state, mut cur_match: u32) -> u32 {
                 } else {
                     false
                 };
-                let __v15: bool = if __v12 {
-                    let __v16: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v16;
-                    let __v17: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v17;
-                    unsafe { (*__v16 as i32) == (*__v17 as i32) }
+                let __v15: bool = if __v10
+                    && {
+                        let __v16: *mut u8 = unsafe { scan.add(1) };
+                        scan = __v16;
+                        let __v17: *mut u8 = unsafe { r#match.add(1) };
+                        r#match = __v17;
+                        unsafe { (*__v16 as i32) == (*__v17 as i32) }
+                    } {
+                    let __v18: *mut u8 = unsafe { scan.add(1) };
+                    scan = __v18;
+                    let __v19: *mut u8 = unsafe { r#match.add(1) };
+                    r#match = __v19;
+                    unsafe { (*__v18 as i32) == (*__v19 as i32) }
                 } else {
                     false
                 };
-                let __v18: bool = if __v15 {
-                    let __v19: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v19;
-                    let __v20: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v20;
-                    unsafe { (*__v19 as i32) == (*__v20 as i32) }
+                let __v20: bool = if __v15 {
+                    let __v21: *mut u8 = unsafe { scan.add(1) };
+                    scan = __v21;
+                    let __v22: *mut u8 = unsafe { r#match.add(1) };
+                    r#match = __v22;
+                    unsafe { (*__v21 as i32) == (*__v22 as i32) }
                 } else {
                     false
                 };
-                let __v21: bool = if __v18 {
-                    let __v22: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v22;
-                    let __v23: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v23;
-                    unsafe { (*__v22 as i32) == (*__v23 as i32) }
-                } else {
-                    false
-                };
-                let __v24: bool = if __v21 {
-                    let __v25: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v25;
-                    let __v26: *mut u8 = unsafe { r#match.add(1) };
-                    r#match = __v26;
-                    unsafe { (*__v25 as i32) == (*__v26 as i32) }
-                } else {
-                    false
-                };
-                if !(__v24 && scan < strend) {
+                if !(__v20 && scan < strend) {
                     break;
                 }
             }
@@ -3480,16 +3201,14 @@ fn longest_match(s: *mut internal_state, mut cur_match: u32) -> u32 {
                 scan_end = unsafe { *scan.offset(best_len as isize) };
             }
         }
-        let __v27: u32 = unsafe { *prev.add((cur_match & wmask) as usize) as u32 };
-        cur_match = __v27;
-        let __v28: bool = if __v27 > limit {
-            let __v29: u32 = chain_length.wrapping_sub(1);
-            chain_length = __v29;
-            __v29 != 0
-        } else {
-            false
-        };
-        if !__v28 {
+        let __v23: u32 = unsafe { *prev.add((cur_match & wmask) as usize) as u32 };
+        cur_match = __v23;
+        if !(__v23 > limit
+            && {
+                let __v24: u32 = chain_length.wrapping_sub(1);
+                chain_length = __v24;
+                __v24 != 0
+            }) {
             break;
         }
     }
@@ -3550,43 +3269,46 @@ fn longest_match(s: *mut internal_state, cur_match: u32) -> u32 {
         scan = __v1;
         let __v2: *mut u8 = unsafe { r#match.add(1) };
         r#match = __v2;
-        let __v3: bool = if unsafe { (*__v1 as i32) == (*__v2 as i32) } {
-            let __v4: *mut u8 = unsafe { scan.add(1) };
-            scan = __v4;
-            let __v5: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v5;
-            unsafe { (*__v4 as i32) == (*__v5 as i32) }
+        let __v3: bool = if (unsafe { (*__v1 as i32) == (*__v2 as i32) })
+            && {
+                let __v4: *mut u8 = unsafe { scan.add(1) };
+                scan = __v4;
+                let __v5: *mut u8 = unsafe { r#match.add(1) };
+                r#match = __v5;
+                unsafe { (*__v4 as i32) == (*__v5 as i32) }
+            } {
+            let __v6: *mut u8 = unsafe { scan.add(1) };
+            scan = __v6;
+            let __v7: *mut u8 = unsafe { r#match.add(1) };
+            r#match = __v7;
+            unsafe { (*__v6 as i32) == (*__v7 as i32) }
         } else {
             false
         };
-        let __v6: bool = if __v3 {
-            let __v7: *mut u8 = unsafe { scan.add(1) };
-            scan = __v7;
-            let __v8: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v8;
-            unsafe { (*__v7 as i32) == (*__v8 as i32) }
+        let __v8: bool = if __v3
+            && {
+                let __v9: *mut u8 = unsafe { scan.add(1) };
+                scan = __v9;
+                let __v10: *mut u8 = unsafe { r#match.add(1) };
+                r#match = __v10;
+                unsafe { (*__v9 as i32) == (*__v10 as i32) }
+            } {
+            let __v11: *mut u8 = unsafe { scan.add(1) };
+            scan = __v11;
+            let __v12: *mut u8 = unsafe { r#match.add(1) };
+            r#match = __v12;
+            unsafe { (*__v11 as i32) == (*__v12 as i32) }
         } else {
             false
         };
-        let __v9: bool = if __v6 {
-            let __v10: *mut u8 = unsafe { scan.add(1) };
-            scan = __v10;
-            let __v11: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v11;
-            unsafe { (*__v10 as i32) == (*__v11 as i32) }
-        } else {
-            false
-        };
-        let __v12: bool = if __v9 {
-            let __v13: *mut u8 = unsafe { scan.add(1) };
-            scan = __v13;
-            let __v14: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v14;
-            unsafe { (*__v13 as i32) == (*__v14 as i32) }
-        } else {
-            false
-        };
-        let __v15: bool = if __v12 {
+        let __v13: bool = if __v8
+            && {
+                let __v14: *mut u8 = unsafe { scan.add(1) };
+                scan = __v14;
+                let __v15: *mut u8 = unsafe { r#match.add(1) };
+                r#match = __v15;
+                unsafe { (*__v14 as i32) == (*__v15 as i32) }
+            } {
             let __v16: *mut u8 = unsafe { scan.add(1) };
             scan = __v16;
             let __v17: *mut u8 = unsafe { r#match.add(1) };
@@ -3595,7 +3317,7 @@ fn longest_match(s: *mut internal_state, cur_match: u32) -> u32 {
         } else {
             false
         };
-        let __v18: bool = if __v15 {
+        let __v18: bool = if __v13 {
             let __v19: *mut u8 = unsafe { scan.add(1) };
             scan = __v19;
             let __v20: *mut u8 = unsafe { r#match.add(1) };
@@ -3604,16 +3326,7 @@ fn longest_match(s: *mut internal_state, cur_match: u32) -> u32 {
         } else {
             false
         };
-        let __v21: bool = if __v18 {
-            let __v22: *mut u8 = unsafe { scan.add(1) };
-            scan = __v22;
-            let __v23: *mut u8 = unsafe { r#match.add(1) };
-            r#match = __v23;
-            unsafe { (*__v22 as i32) == (*__v23 as i32) }
-        } else {
-            false
-        };
-        if !(__v21 && scan < strend) {
+        if !(__v18 && scan < strend) {
             break;
         }
     }
@@ -3653,105 +3366,62 @@ fn check_match(s: *mut internal_state, mut start: u32, r#match: u32, mut length:
         here = unsafe { here.add(1) };
         len = len.wrapping_sub(1);
     }
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        if (unsafe {
-            memcmp(
-                (back as *const ()) as *const core::ffi::c_void,
-                (here as *const ()) as *const core::ffi::c_void,
-                (len as size_t) as usize,
-            ) as i32
-        }) != 0 {
+    if (unsafe {
+        memcmp(
+            back as *const core::ffi::c_void,
+            here as *const core::ffi::c_void,
+            len as usize,
+        ) as i32
+    }) != 0 {
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        unsafe {
+            slate_support::fprintf(
+                slate_support::stderr(),
+                c" start %u, match %d, length %d\n".as_ptr(),
+                start,
+                r#match as i32,
+                length,
+            )
+        };
+        slate_support::__slate_flush_stdout();
+        loop {
+            #[cfg(windows)]
+            let __v2: *mut slate_support::FILE = slate_support::stderr();
+            let __v0: *mut u8 = back;
+            back = unsafe { __v0.add(1) };
+            let __v1: *mut u8 = here;
+            here = unsafe { __v1.add(1) };
             let _ = std::io::Write::flush(&mut std::io::stdout());
-            unsafe {
-                slate_support::fprintf(
-                    slate_support::stderr(),
-                    c" start %u, match %d, length %d\n".as_ptr(),
-                    start,
-                    r#match as i32,
-                    length,
-                )
-            };
-            slate_support::__slate_flush_stdout();
-            loop {
-                #[cfg(windows)]
-                let __v2: *mut slate_support::FILE = slate_support::stderr();
-                let __v0: *mut u8 = back;
-                back = unsafe { __v0.add(1) };
-                let __v1: *mut u8 = here;
-                here = unsafe { __v1.add(1) };
-                let _ = std::io::Write::flush(&mut std::io::stdout());
-                #[cfg(unix)]
-                {
-                    unsafe {
-                        slate_support::fprintf(
-                            slate_support::stderr(),
-                            c"(%02x %02x)".as_ptr(),
-                            *__v0 as i32,
-                            *__v1 as i32,
-                        )
-                    };
-                }
-                #[cfg(windows)]
-                {
-                    unsafe {
-                        slate_support::fprintf(
-                            __v2,
-                            c"(%02x %02x)".as_ptr(),
-                            *__v0 as i32,
-                            *__v1 as i32,
-                        )
-                    };
-                }
-                slate_support::__slate_flush_stdout();
-                let __v3: u32 = len.wrapping_sub(1);
-                len = __v3;
-                if __v3 == 0 {
-                    break;
-                }
-            }
-            unsafe { z_error(c"invalid match".as_ptr() as *mut c_char) };
-        }
-    }
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        if (unsafe { memcmp(back as *const (), here as *const (), len as size_t) })
-            != 0 {
-            let _ = std::io::Write::flush(&mut std::io::stdout());
-            unsafe {
-                slate_support::fprintf(
-                    slate_support::stderr(),
-                    c" start %u, match %d, length %d\n".as_ptr(),
-                    start,
-                    r#match as i32,
-                    length,
-                )
-            };
-            slate_support::__slate_flush_stdout();
-            loop {
-                let __v8: *mut slate_support::FILE = slate_support::stderr();
-                let __v9: *mut u8 = back;
-                back = unsafe { __v9.add(1) };
-                let __v10: *mut u8 = here;
-                here = unsafe { __v10.add(1) };
-                let _ = std::io::Write::flush(&mut std::io::stdout());
+            #[cfg(unix)]
+            {
                 unsafe {
                     slate_support::fprintf(
-                        __v8,
+                        slate_support::stderr(),
                         c"(%02x %02x)".as_ptr(),
-                        *__v9 as i32,
-                        *__v10 as i32,
+                        *__v0 as i32,
+                        *__v1 as i32,
                     )
                 };
-                slate_support::__slate_flush_stdout();
-                let __v11: u32 = len.wrapping_sub(1);
-                len = __v11;
-                if __v11 == 0 {
-                    break;
-                }
             }
-            unsafe { z_error(c"invalid match".as_ptr() as *mut c_char) };
+            #[cfg(windows)]
+            {
+                unsafe {
+                    slate_support::fprintf(
+                        __v2,
+                        c"(%02x %02x)".as_ptr(),
+                        *__v0 as i32,
+                        *__v1 as i32,
+                    )
+                };
+            }
+            slate_support::__slate_flush_stdout();
+            let __v3: u32 = len.wrapping_sub(1);
+            len = __v3;
+            if __v3 == 0 {
+                break;
+            }
         }
+        unsafe { z_error(c"invalid match".as_ptr() as *mut c_char) };
     }
     if (unsafe { z_verbose }) > 1 {
         let _ = std::io::Write::flush(&mut std::io::stdout());
@@ -3923,29 +3593,13 @@ extern "C-unwind" fn deflate_stored(s: *mut internal_state, flush: i32) -> u32 {
             if left > len {
                 left = len;
             }
-            #[cfg(any(unix, not(target_arch = "arm")))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        (((*s).window.offset((*s).block_start as isize) as *const ())
-                            as *const core::ffi::c_void) as *const u8,
-                        (((*(*s).strm).next_out as *mut ()) as *mut core::ffi::c_void)
-                            as *mut u8,
-                        ((left as size_t) as usize) as usize,
-                    )
-                };
-            }
-            #[cfg(all(target_arch = "arm", windows))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        ((*s).window.offset((*s).block_start as isize) as *const ())
-                            as *const u8,
-                        ((*(*s).strm).next_out as *mut ()) as *mut u8,
-                        (left as size_t) as usize,
-                    )
-                };
-            }
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    (*s).window.offset((*s).block_start as isize) as *const u8,
+                    (*(*s).strm).next_out,
+                    left as usize,
+                )
+            };
             unsafe {
                 (*(*s).strm).next_out = (*(*s).strm).next_out.add(left as usize);
                 (*(*s).strm).avail_out = (*(*s).strm).avail_out.wrapping_sub(left);
@@ -3995,28 +3649,13 @@ extern "C-unwind" fn deflate_stored(s: *mut internal_state, flush: i32) -> u32 {
             unsafe {
                 (*s).matches = 2;
             } // clear hash
-            #[cfg(any(unix, not(target_arch = "arm")))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        (((*(*s).strm).next_in.sub((*s).w_size as usize) as *const ())
-                            as *const core::ffi::c_void) as *const u8,
-                        (((*s).window as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                        (((*s).w_size as size_t) as usize) as usize,
-                    )
-                };
-            }
-            #[cfg(all(target_arch = "arm", windows))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        ((*(*s).strm).next_in.sub((*s).w_size as usize) as *const ())
-                            as *const u8,
-                        ((*s).window as *mut ()) as *mut u8,
-                        ((*s).w_size as size_t) as usize,
-                    )
-                };
-            }
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    (*(*s).strm).next_in.sub((*s).w_size as usize) as *const u8,
+                    (*s).window,
+                    (*s).w_size as usize,
+                )
+            };
             unsafe {
                 (*s).strstart = (*s).w_size;
                 (*s).insert = (*s).strstart;
@@ -4028,29 +3667,13 @@ extern "C-unwind" fn deflate_stored(s: *mut internal_state, flush: i32) -> u32 {
                 unsafe {
                     (*s).strstart = (*s).strstart.wrapping_sub((*s).w_size);
                 }
-                #[cfg(any(unix, not(target_arch = "arm")))]
-                {
-                    unsafe {
-                        core::ptr::copy_nonoverlapping(
-                            (((*s).window.add((*s).w_size as usize) as *const ())
-                                as *const core::ffi::c_void) as *const u8,
-                            (((*s).window as *mut ()) as *mut core::ffi::c_void)
-                                as *mut u8,
-                            (((*s).strstart as size_t) as usize) as usize,
-                        )
-                    };
-                }
-                #[cfg(all(target_arch = "arm", windows))]
-                {
-                    unsafe {
-                        core::ptr::copy_nonoverlapping(
-                            ((*s).window.add((*s).w_size as usize) as *const ())
-                                as *const u8,
-                            ((*s).window as *mut ()) as *mut u8,
-                            ((*s).strstart as size_t) as usize,
-                        )
-                    };
-                }
+                unsafe {
+                    core::ptr::copy_nonoverlapping(
+                        (*s).window.add((*s).w_size as usize) as *const u8,
+                        (*s).window,
+                        (*s).strstart as usize,
+                    )
+                };
                 if (unsafe { (*s).matches }) < 2 {
                     unsafe {
                         (*s).matches = (*s).matches.wrapping_add(1);
@@ -4062,29 +3685,13 @@ extern "C-unwind" fn deflate_stored(s: *mut internal_state, flush: i32) -> u32 {
                     }
                 }
             }
-            #[cfg(any(unix, not(target_arch = "arm")))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        (((*(*s).strm).next_in.sub(used as usize) as *const ())
-                            as *const core::ffi::c_void) as *const u8,
-                        (((*s).window.add((*s).strstart as usize) as *mut ())
-                            as *mut core::ffi::c_void) as *mut u8,
-                        ((used as size_t) as usize) as usize,
-                    )
-                };
-            }
-            #[cfg(all(target_arch = "arm", windows))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        ((*(*s).strm).next_in.sub(used as usize) as *const ())
-                            as *const u8,
-                        ((*s).window.add((*s).strstart as usize) as *mut ()) as *mut u8,
-                        (used as size_t) as usize,
-                    )
-                };
-            }
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    (*(*s).strm).next_in.sub(used as usize) as *const u8,
+                    (*s).window.add((*s).strstart as usize),
+                    used as usize,
+                )
+            };
             unsafe {
                 (*s).strstart = (*s).strstart.wrapping_add(used);
                 (*s).insert = (*s).insert
@@ -4129,27 +3736,13 @@ extern "C-unwind" fn deflate_stored(s: *mut internal_state, flush: i32) -> u32 {
             }
             (*s).strstart = (*s).strstart.wrapping_sub((*s).w_size);
         }
-        #[cfg(any(unix, not(target_arch = "arm")))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    (((*s).window.add((*s).w_size as usize) as *const ())
-                        as *const core::ffi::c_void) as *const u8,
-                    (((*s).window as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                    (((*s).strstart as size_t) as usize) as usize,
-                )
-            };
-        }
-        #[cfg(all(target_arch = "arm", windows))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    ((*s).window.add((*s).w_size as usize) as *const ()) as *const u8,
-                    ((*s).window as *mut ()) as *mut u8,
-                    ((*s).strstart as size_t) as usize,
-                )
-            };
-        }
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                (*s).window.add((*s).w_size as usize) as *const u8,
+                (*s).window,
+                (*s).strstart as usize,
+            )
+        };
         if (unsafe { (*s).matches }) < 2 {
             unsafe {
                 (*s).matches = (*s).matches.wrapping_add(1);
@@ -4629,77 +4222,69 @@ fn deflate_rle(s: *mut internal_state, flush: i32) -> u32 {
             let prev: u32 = unsafe { *scan as u32 };
             let __v1: *mut u8 = unsafe { scan.add(1) };
             scan = __v1;
-            let __v2: bool = if prev == unsafe { (*__v1 as i32) as u32 } {
-                let __v3: *mut u8 = unsafe { scan.add(1) };
-                scan = __v3;
-                prev == unsafe { (*__v3 as i32) as u32 }
+            let __v2: bool = if prev == unsafe { *__v1 as u32 }
+                && {
+                    let __v3: *mut u8 = unsafe { scan.add(1) };
+                    scan = __v3;
+                    prev == unsafe { *__v3 as u32 }
+                } {
+                let __v4: *mut u8 = unsafe { scan.add(1) };
+                scan = __v4;
+                prev == unsafe { *__v4 as u32 }
             } else {
                 false
             };
-            let __v4: bool = if __v2 {
-                let __v5: *mut u8 = unsafe { scan.add(1) };
-                scan = __v5;
-                prev == unsafe { (*__v5 as i32) as u32 }
-            } else {
-                false
-            };
-            if __v4 {
+            if __v2 {
                 let strend: *mut u8 = unsafe {
                     (*s).window.add((*s).strstart as usize).add(258)
                 };
                 loop {
-                    let __v7: *mut u8 = unsafe { scan.add(1) };
-                    scan = __v7;
-                    let __v8: bool = if prev == unsafe { (*__v7 as i32) as u32 } {
+                    let __v6: *mut u8 = unsafe { scan.add(1) };
+                    scan = __v6;
+                    let __v7: bool = if prev == unsafe { *__v6 as u32 }
+                        && {
+                            let __v8: *mut u8 = unsafe { scan.add(1) };
+                            scan = __v8;
+                            prev == unsafe { *__v8 as u32 }
+                        } {
                         let __v9: *mut u8 = unsafe { scan.add(1) };
                         scan = __v9;
-                        prev == unsafe { (*__v9 as i32) as u32 }
+                        prev == unsafe { *__v9 as u32 }
                     } else {
                         false
                     };
-                    let __v10: bool = if __v8 {
-                        let __v11: *mut u8 = unsafe { scan.add(1) };
-                        scan = __v11;
-                        prev == unsafe { (*__v11 as i32) as u32 }
+                    let __v10: bool = if __v7
+                        && {
+                            let __v11: *mut u8 = unsafe { scan.add(1) };
+                            scan = __v11;
+                            prev == unsafe { *__v11 as u32 }
+                        } {
+                        let __v12: *mut u8 = unsafe { scan.add(1) };
+                        scan = __v12;
+                        prev == unsafe { *__v12 as u32 }
                     } else {
                         false
                     };
-                    let __v12: bool = if __v10 {
-                        let __v13: *mut u8 = unsafe { scan.add(1) };
-                        scan = __v13;
-                        prev == unsafe { (*__v13 as i32) as u32 }
-                    } else {
-                        false
-                    };
-                    let __v14: bool = if __v12 {
+                    let __v13: bool = if __v10
+                        && {
+                            let __v14: *mut u8 = unsafe { scan.add(1) };
+                            scan = __v14;
+                            prev == unsafe { *__v14 as u32 }
+                        } {
                         let __v15: *mut u8 = unsafe { scan.add(1) };
                         scan = __v15;
-                        prev == unsafe { (*__v15 as i32) as u32 }
+                        prev == unsafe { *__v15 as u32 }
                     } else {
                         false
                     };
-                    let __v16: bool = if __v14 {
+                    let __v16: bool = if __v13 {
                         let __v17: *mut u8 = unsafe { scan.add(1) };
                         scan = __v17;
-                        prev == unsafe { (*__v17 as i32) as u32 }
+                        prev == unsafe { *__v17 as u32 }
                     } else {
                         false
                     };
-                    let __v18: bool = if __v16 {
-                        let __v19: *mut u8 = unsafe { scan.add(1) };
-                        scan = __v19;
-                        prev == unsafe { (*__v19 as i32) as u32 }
-                    } else {
-                        false
-                    };
-                    let __v20: bool = if __v18 {
-                        let __v21: *mut u8 = unsafe { scan.add(1) };
-                        scan = __v21;
-                        prev == unsafe { (*__v21 as i32) as u32 }
-                    } else {
-                        false
-                    };
-                    if !(__v20 && scan < strend) {
+                    if !(__v16 && scan < strend) {
                         break;
                     }
                 }

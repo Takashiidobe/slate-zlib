@@ -14,13 +14,6 @@ mod __slate_oldnames {
     unsafe extern "C" {}
 }
 
-#[cfg(all(target_arch = "arm", windows))]
-unsafe extern "C" {
-    fn calloc(arg0: size_t, arg1: size_t) -> *mut ();
-    fn free(arg0: *mut ());
-    fn malloc(arg0: size_t) -> *mut ();
-}
-
 #[cfg(all(target_os = "freebsd", feature = "zlib-debug"))]
 unsafe extern "C" {
     static mut __stderrp: *mut slate_support::FILE;
@@ -60,7 +53,6 @@ static z_errmsg: __SlateAlignLargeArray<[*mut c_char; 10]> = __SlateAlignLargeAr
     ],
 );
 
-#[cfg(any(unix, not(target_arch = "arm")))]
 use slate_support::malloc;
 
 #[cfg(all(target_arch = "aarch64", target_os = "freebsd"))]
@@ -72,11 +64,9 @@ core::arch::global_asm!(
     options(att_syntax),
 );
 
-#[cfg(any(unix, not(target_arch = "arm")))]
 use slate_support::calloc;
 #[cfg(all(target_os = "freebsd", feature = "zlib-debug"))]
 use slate_support::exit;
-#[cfg(any(unix, not(target_arch = "arm")))]
 use slate_support::free;
 
 // @(#) $Id$
@@ -203,14 +193,7 @@ extern "C-unwind" fn z_error(m: *mut c_char) {
     let _ = std::io::Write::flush(&mut std::io::stdout());
     unsafe { slate_support::fprintf(slate_support::stderr(), c"%s\n".as_ptr(), m) };
     slate_support::__slate_flush_stdout();
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        std::process::exit(1i32 as i32);
-    }
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        std::process::exit(1i32);
-    }
+    std::process::exit(1i32);
 }
 
 /// exported to allow conversion of error code to string for compress() and
@@ -224,33 +207,18 @@ extern "C-unwind" fn zError(err: i32) -> *const c_char {
 #[cfg_attr(all(not(target_os = "macos"), unix), unsafe(link_section = ".text.slate_distinct.zutil.zcalloc"))]
 extern "C-unwind" fn zcalloc(opaque: *mut (), items: u32, size: u32) -> *mut () {
     opaque;
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    let __v0: *mut () = if (core::mem::size_of::<u32>() as size_t) > 2 {
-        unsafe { malloc((items.wrapping_mul(size) as size_t) as usize) as *mut () }
-    } else {
-        unsafe {
-            calloc((items as size_t) as usize, (size as size_t) as usize) as *mut ()
+    unsafe {
+        if (core::mem::size_of::<u32>() as size_t) > 2 {
+            malloc(items.wrapping_mul(size) as usize) as *mut ()
+        } else {
+            calloc(items as usize, size as usize) as *mut ()
         }
-    };
-    #[cfg(all(target_arch = "arm", windows))]
-    let __v0: *mut () = if (core::mem::size_of::<u32>() as size_t) > 2 {
-        unsafe { malloc(items.wrapping_mul(size) as size_t) }
-    } else {
-        unsafe { calloc(items as size_t, size as size_t) }
-    };
-    __v0
+    }
 }
 
 #[unsafe(no_mangle)]
 #[cfg_attr(all(not(target_os = "macos"), unix), unsafe(link_section = ".text.slate_distinct.zutil.zcfree"))]
 extern "C-unwind" fn zcfree(opaque: *mut (), ptr: *mut ()) {
     opaque;
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        unsafe { free(ptr as *mut core::ffi::c_void) };
-    }
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        unsafe { free(ptr) };
-    }
+    unsafe { free(ptr as *mut core::ffi::c_void) };
 }

@@ -34,11 +34,6 @@ mod __slate_oldnames {
     unsafe extern "C" {}
 }
 
-#[cfg(all(target_arch = "arm", windows, not(feature = "zlib-debug")))]
-unsafe extern "C" {
-    fn memcpy(arg0: *mut (), arg1: *const (), arg2: size_t) -> *mut ();
-}
-
 #[cfg(all(target_os = "freebsd", feature = "zlib-debug"))]
 unsafe extern "C" {
     static mut __stderrp: *mut slate_support::FILE;
@@ -256,7 +251,7 @@ extern "C-unwind" fn inflateBackInit_(
     0
 }
 
-#[cfg(any(target_os = "freebsd", all(not(any(target_os = "freebsd", all(target_arch = "arm", windows))), not(feature = "zlib-debug"))))]
+#[cfg(any(target_os = "freebsd", all(not(target_os = "freebsd"), not(feature = "zlib-debug"))))]
 use slate_support::memcpy;
 
 #[cfg(all(target_arch = "aarch64", target_os = "freebsd"))]
@@ -521,27 +516,13 @@ extern "C-unwind" fn inflateBack(
                                 if copy > left {
                                     copy = left;
                                 }
-                                #[cfg(any(unix, not(target_arch = "arm")))]
-                                {
-                                    unsafe {
-                                        core::ptr::copy_nonoverlapping(
-                                            ((next as *const ()) as *const core::ffi::c_void)
-                                                as *const u8,
-                                            ((put as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                                            ((copy as size_t) as usize) as usize,
-                                        )
-                                    };
-                                }
-                                #[cfg(all(target_arch = "arm", windows))]
-                                {
-                                    unsafe {
-                                        core::ptr::copy_nonoverlapping(
-                                            (next as *const ()) as *const u8,
-                                            (put as *mut ()) as *mut u8,
-                                            (copy as size_t) as usize,
-                                        )
-                                    };
-                                }
+                                unsafe {
+                                    core::ptr::copy_nonoverlapping(
+                                        next as *const u8,
+                                        put,
+                                        copy as usize,
+                                    )
+                                };
                                 have = have.wrapping_sub(copy);
                                 next = unsafe { next.add(copy as usize) };
                                 left = left.wrapping_sub(copy);
@@ -639,7 +620,7 @@ extern "C-unwind" fn inflateBack(
                                         (*__v12).have = __v13.wrapping_add(1);
                                         *(*state).lens
                                             .as_mut_ptr()
-                                            .offset((order.0[__v13 as usize] as i32) as isize) = BITS!(
+                                            .offset(order.0[__v13 as usize] as isize) = BITS!(
                                             3i32,
                                             hold
                                         ) as u16;
@@ -653,7 +634,7 @@ extern "C-unwind" fn inflateBack(
                                         (*__v15).have = __v16.wrapping_add(1);
                                         *(*state).lens
                                             .as_mut_ptr()
-                                            .offset((order.0[__v16 as usize] as i32) as isize) = 0;
+                                            .offset(order.0[__v16 as usize] as isize) = 0;
                                     }
                                 }
                                 unsafe {
@@ -946,7 +927,7 @@ extern "C-unwind" fn inflateBack(
                                                                 here = unsafe {
                                                                     *(*state).lencode
                                                                         .add(
-                                                                            ((last.val as i32) as u32)
+                                                                            (last.val as u32)
                                                                                 .wrapping_add(
                                                                                     BITS!((last.bits as i32) + (last.op as i32), hold)
                                                                                         >> (last.bits as i32),
@@ -1108,7 +1089,7 @@ extern "C-unwind" fn inflateBack(
                                                                         here = unsafe {
                                                                             *(*state).distcode
                                                                                 .add(
-                                                                                    ((last.val as i32) as u32)
+                                                                                    (last.val as u32)
                                                                                         .wrapping_add(
                                                                                             BITS!((last.bits as i32) + (last.op as i32), hold)
                                                                                                 >> (last.bits as i32),
@@ -1298,10 +1279,8 @@ extern "C-unwind" fn inflateBack(
                                     (*__v3).have = __v4.wrapping_add(1);
                                     *(*state).lens
                                         .as_mut_ptr()
-                                        .offset((order.0[__v4 as usize] as i32) as isize) = BITS!(
-                                        3i32,
-                                        hold
-                                    ) as u16;
+                                        .offset(order.0[__v4 as usize] as isize) = BITS!(3i32, hold)
+                                        as u16;
                                 }
                                 DROPBITS!(3i32, hold, bits);
                             }
@@ -1312,7 +1291,7 @@ extern "C-unwind" fn inflateBack(
                                     (*__v6).have = __v7.wrapping_add(1);
                                     *(*state).lens
                                         .as_mut_ptr()
-                                        .offset((order.0[__v7 as usize] as i32) as isize) = 0;
+                                        .offset(order.0[__v7 as usize] as isize) = 0;
                                 }
                             }
                             unsafe {
@@ -1605,7 +1584,7 @@ extern "C-unwind" fn inflateBack(
                                                             here = unsafe {
                                                                 *(*state).lencode
                                                                     .add(
-                                                                        ((last.val as i32) as u32)
+                                                                        (last.val as u32)
                                                                             .wrapping_add(
                                                                                 BITS!((last.bits as i32) + (last.op as i32), hold)
                                                                                     >> (last.bits as i32),
@@ -1767,7 +1746,7 @@ extern "C-unwind" fn inflateBack(
                                                                     here = unsafe {
                                                                         *(*state).distcode
                                                                             .add(
-                                                                                ((last.val as i32) as u32)
+                                                                                (last.val as u32)
                                                                                     .wrapping_add(
                                                                                         BITS!((last.bits as i32) + (last.op as i32), hold)
                                                                                             >> (last.bits as i32),
@@ -1959,7 +1938,7 @@ extern "C-unwind" fn inflateBack(
                                     here = unsafe {
                                         *(*state).lencode
                                             .add(
-                                                ((last.val as i32) as u32)
+                                                (last.val as u32)
                                                     .wrapping_add(
                                                         BITS!((last.bits as i32) + (last.op as i32), hold)
                                                             >> (last.bits as i32),
@@ -2121,7 +2100,7 @@ extern "C-unwind" fn inflateBack(
                                             here = unsafe {
                                                 *(*state).distcode
                                                     .add(
-                                                        ((last.val as i32) as u32)
+                                                        (last.val as u32)
                                                             .wrapping_add(
                                                                 BITS!((last.bits as i32) + (last.op as i32), hold)
                                                                     >> (last.bits as i32),

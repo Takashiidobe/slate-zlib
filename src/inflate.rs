@@ -60,31 +60,17 @@ macro_rules! Trace {
 }
 
 #[cfg(feature = "no-gzip")]
-macro_rules! UPDATE_CHECK__2 {
+macro_rules! UPDATE_CHECK {
     ($check:expr, $buf:expr, $len:expr) => {
         unsafe { adler32($check, ($buf) as *const u8, $len) }
     };
 }
 
-#[cfg(all(target_pointer_width = "64", unix, not(feature = "no-gzip")))]
-macro_rules! UPDATE_CHECK {
+#[cfg(not(feature = "no-gzip"))]
+macro_rules! UPDATE_CHECK__2 {
     ($check:expr, $buf:expr, $len:expr, $state:expr) => {
         {
-            let __v: u64 = if (unsafe { (*$state).flags }) != 0 {
-                unsafe { crc32($check, ($buf) as *const u8, $len) }
-            } else {
-                unsafe { adler32($check, ($buf) as *const u8, $len) }
-            };
-            __v
-        }
-    };
-}
-
-#[cfg(all(any(target_pointer_width = "32", windows), not(feature = "no-gzip")))]
-macro_rules! UPDATE_CHECK {
-    ($check:expr, $buf:expr, $len:expr, $state:expr) => {
-        {
-            let __v: u32 = if (unsafe { (*$state).flags }) != 0 {
+            let __v: c_ulong = if (unsafe { (*$state).flags }) != 0 {
                 unsafe { crc32($check, ($buf) as *const u8, $len) }
             } else {
                 unsafe { adler32($check, ($buf) as *const u8, $len) }
@@ -139,12 +125,6 @@ unsafe extern "C" {
 #[cfg(not(feature = "no-gzip"))]
 unsafe extern "C" {
     fn crc32(arg0: c_ulong, arg1: *const u8, arg2: u32) -> c_ulong;
-}
-
-#[cfg(all(target_arch = "arm", windows, not(feature = "zlib-debug")))]
-unsafe extern "C" {
-    fn memcpy(arg0: *mut (), arg1: *const (), arg2: size_t) -> *mut ();
-    fn memset(arg0: *mut (), arg1: i32, arg2: size_t) -> *mut ();
 }
 
 use core::ffi::c_char;
@@ -422,9 +402,9 @@ fn inflateStateCheck(strm: *mut z_stream_s) -> i32 {
     0
 }
 
-#[cfg(any(target_os = "freebsd", all(not(any(target_os = "freebsd", all(target_arch = "arm", windows))), not(feature = "zlib-debug"))))]
+#[cfg(any(target_os = "freebsd", all(not(target_os = "freebsd"), not(feature = "zlib-debug"))))]
 use slate_support::memcpy;
-#[cfg(any(target_os = "freebsd", all(not(any(target_os = "freebsd", all(target_arch = "arm", windows))), not(feature = "zlib-debug"))))]
+#[cfg(any(target_os = "freebsd", all(not(target_os = "freebsd"), not(feature = "zlib-debug"))))]
 use slate_support::memset;
 
 #[cfg(all(target_arch = "aarch64", target_os = "freebsd"))]
@@ -683,27 +663,13 @@ fn updatewindow(strm: *mut z_stream_s, end: *const u8, mut copy: u32) -> i32 {
     }
     // copy state->wsize or less output bytes into the circular window
     if copy >= unsafe { (*state).wsize } {
-        #[cfg(any(unix, not(target_arch = "arm")))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    ((end.sub((*state).wsize as usize) as *const ())
-                        as *const core::ffi::c_void) as *const u8,
-                    (((*state).window as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                    (((*state).wsize as size_t) as usize) as usize,
-                )
-            };
-        }
-        #[cfg(all(target_arch = "arm", windows))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    (end.sub((*state).wsize as usize) as *const ()) as *const u8,
-                    ((*state).window as *mut ()) as *mut u8,
-                    ((*state).wsize as size_t) as usize,
-                )
-            };
-        }
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                end.sub((*state).wsize as usize),
+                (*state).window,
+                (*state).wsize as usize,
+            )
+        };
         unsafe {
             (*state).wnext = 0;
             (*state).whave = (*state).wsize;
@@ -713,52 +679,22 @@ fn updatewindow(strm: *mut z_stream_s, end: *const u8, mut copy: u32) -> i32 {
         if dist > copy {
             dist = copy;
         }
-        #[cfg(any(unix, not(target_arch = "arm")))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    ((end.sub(copy as usize) as *const ()) as *const core::ffi::c_void)
-                        as *const u8,
-                    (((*state).window.add((*state).wnext as usize) as *mut ())
-                        as *mut core::ffi::c_void) as *mut u8,
-                    ((dist as size_t) as usize) as usize,
-                )
-            };
-        }
-        #[cfg(all(target_arch = "arm", windows))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    (end.sub(copy as usize) as *const ()) as *const u8,
-                    ((*state).window.add((*state).wnext as usize) as *mut ()) as *mut u8,
-                    (dist as size_t) as usize,
-                )
-            };
-        }
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                end.sub(copy as usize),
+                (*state).window.add((*state).wnext as usize),
+                dist as usize,
+            )
+        };
         copy = copy.wrapping_sub(dist);
         if copy != 0 {
-            #[cfg(any(unix, not(target_arch = "arm")))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        ((end.sub(copy as usize) as *const ())
-                            as *const core::ffi::c_void) as *const u8,
-                        (((*state).window as *mut ()) as *mut core::ffi::c_void)
-                            as *mut u8,
-                        ((copy as size_t) as usize) as usize,
-                    )
-                };
-            }
-            #[cfg(all(target_arch = "arm", windows))]
-            {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        (end.sub(copy as usize) as *const ()) as *const u8,
-                        ((*state).window as *mut ()) as *mut u8,
-                        (copy as size_t) as usize,
-                    )
-                };
-            }
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    end.sub(copy as usize),
+                    (*state).window,
+                    copy as usize,
+                )
+            };
             unsafe {
                 (*state).wnext = copy;
                 (*state).whave = (*state).wsize;
@@ -1243,48 +1179,26 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     copy = have;
                                 }
                                 if copy != 0 {
-                                    let __v13: bool = if !unsafe { (*state).head.is_null() }
-                                        && !unsafe { (*(*state).head).extra.is_null() } {
-                                        let __v14: u32 = unsafe {
-                                            (*(*state).head).extra_len.wrapping_sub((*state).length)
+                                    if !unsafe { (*state).head.is_null() }
+                                        && !unsafe { (*(*state).head).extra.is_null() }
+                                        && {
+                                            let __v13: u32 = unsafe {
+                                                (*(*state).head).extra_len.wrapping_sub((*state).length)
+                                            };
+                                            len = __v13;
+                                            __v13 < unsafe { (*(*state).head).extra_max }
+                                        } {
+                                        unsafe {
+                                            core::ptr::copy_nonoverlapping(
+                                                next as *const u8,
+                                                (*(*state).head).extra.add(len as usize),
+                                                (if len.wrapping_add(copy) > (*(*state).head).extra_max {
+                                                    (*(*state).head).extra_max.wrapping_sub(len)
+                                                } else {
+                                                    copy
+                                                }) as usize,
+                                            )
                                         };
-                                        len = __v14;
-                                        __v14 < unsafe { (*(*state).head).extra_max }
-                                    } else {
-                                        false
-                                    };
-                                    if __v13 {
-                                        #[cfg(any(unix, not(target_arch = "arm")))]
-                                        {
-                                            unsafe {
-                                                core::ptr::copy_nonoverlapping(
-                                                    ((next as *const ()) as *const core::ffi::c_void)
-                                                        as *const u8,
-                                                    (((*(*state).head).extra.add(len as usize) as *mut ())
-                                                        as *mut core::ffi::c_void) as *mut u8,
-                                                    (((if len.wrapping_add(copy) > (*(*state).head).extra_max {
-                                                        (*(*state).head).extra_max.wrapping_sub(len)
-                                                    } else {
-                                                        copy
-                                                    }) as size_t) as usize) as usize,
-                                                )
-                                            };
-                                        }
-                                        #[cfg(all(target_arch = "arm", windows))]
-                                        {
-                                            unsafe {
-                                                core::ptr::copy_nonoverlapping(
-                                                    (next as *const ()) as *const u8,
-                                                    ((*(*state).head).extra.add(len as usize) as *mut ())
-                                                        as *mut u8,
-                                                    ((if len.wrapping_add(copy) > (*(*state).head).extra_max {
-                                                        (*(*state).head).extra_max.wrapping_sub(len)
-                                                    } else {
-                                                        copy
-                                                    }) as size_t) as usize,
-                                                )
-                                            };
-                                        }
                                     }
                                     if (unsafe { (*state).flags }) & 0x0200 != 0
                                         && (unsafe { (*state).wrap }) & 4 != 0 {
@@ -1321,18 +1235,18 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                 }
                                 copy = 0;
                                 loop {
-                                    let __v15: u32 = copy;
-                                    copy = __v15.wrapping_add(1);
-                                    len = unsafe { *next.add(__v15 as usize) as u32 };
+                                    let __v14: u32 = copy;
+                                    copy = __v14.wrapping_add(1);
+                                    len = unsafe { *next.add(__v14 as usize) as u32 };
                                     if !unsafe { (*state).head.is_null() }
                                         && !unsafe { (*(*state).head).name.is_null() }
                                         && unsafe { (*state).length < (*(*state).head).name_max } {
-                                        let __v16: *mut u8 = unsafe { (*(*state).head).name };
-                                        let __v17: *mut inflate_state = state;
-                                        let __v18: u32 = unsafe { (*__v17).length };
+                                        let __v15: *mut u8 = unsafe { (*(*state).head).name };
+                                        let __v16: *mut inflate_state = state;
+                                        let __v17: u32 = unsafe { (*__v16).length };
                                         unsafe {
-                                            (*__v17).length = __v18.wrapping_add(1);
-                                            *__v16.add(__v18 as usize) = len as u8;
+                                            (*__v16).length = __v17.wrapping_add(1);
+                                            *__v15.add(__v17 as usize) = len as u8;
                                         }
                                     }
                                     if !(len != 0 && copy < have) {
@@ -1376,18 +1290,18 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                 }
                                 copy = 0;
                                 loop {
-                                    let __v20: u32 = copy;
-                                    copy = __v20.wrapping_add(1);
-                                    len = unsafe { *next.add(__v20 as usize) as u32 };
+                                    let __v19: u32 = copy;
+                                    copy = __v19.wrapping_add(1);
+                                    len = unsafe { *next.add(__v19 as usize) as u32 };
                                     if !unsafe { (*state).head.is_null() }
                                         && !unsafe { (*(*state).head).comment.is_null() }
                                         && unsafe { (*state).length < (*(*state).head).comm_max } {
-                                        let __v21: *mut u8 = unsafe { (*(*state).head).comment };
-                                        let __v22: *mut inflate_state = state;
-                                        let __v23: u32 = unsafe { (*__v22).length };
+                                        let __v20: *mut u8 = unsafe { (*(*state).head).comment };
+                                        let __v21: *mut inflate_state = state;
+                                        let __v22: u32 = unsafe { (*__v21).length };
                                         unsafe {
-                                            (*__v22).length = __v23.wrapping_add(1);
-                                            *__v21.add(__v23 as usize) = len as u8;
+                                            (*__v21).length = __v22.wrapping_add(1);
+                                            *__v20.add(__v22 as usize) = len as u8;
                                         }
                                     }
                                     if !(len != 0 && copy < have) {
@@ -1430,10 +1344,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v25: *mut u8 = next;
-                                    next = unsafe { __v25.add(1) };
+                                    let __v24: *mut u8 = next;
+                                    next = unsafe { __v24.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v25 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v24 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 if (unsafe { (*state).wrap }) & 4 != 0
@@ -1453,12 +1367,12 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     (*(*state).head).done = 1;
                                 }
                             }
-                            let __v27: c_ulong = unsafe {
+                            let __v26: c_ulong = unsafe {
                                 crc32(0 as c_ulong, core::ptr::null::<u8>(), 0u32)
                             };
                             unsafe {
-                                (*state).check = __v27;
-                                (*strm).adler = __v27;
+                                (*state).check = __v26;
+                                (*strm).adler = __v26;
                                 (*state).mode = TYPE;
                             }
                             break;
@@ -1469,16 +1383,16 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     break '__slate_break_0;
                                 }
                                 have = have.wrapping_sub(1);
-                                let __v28: *mut u8 = next;
-                                next = unsafe { __v28.add(1) };
+                                let __v27: *mut u8 = next;
+                                next = unsafe { __v27.add(1) };
                                 hold = hold
-                                    .wrapping_add((unsafe { *__v28 as c_ulong }) << bits);
+                                    .wrapping_add((unsafe { *__v27 as c_ulong }) << bits);
                                 bits = bits.wrapping_add(8);
                             }
-                            let __v30: c_ulong = ZSWAP32!(hold);
+                            let __v29: c_ulong = ZSWAP32!(hold);
                             unsafe {
-                                (*state).check = __v30;
-                                (*strm).adler = __v30;
+                                (*state).check = __v29;
+                                (*strm).adler = __v29;
                             }
                             INITBITS!(hold, bits);
                             unsafe {
@@ -1493,12 +1407,12 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                 RESTORE!(strm, put, left, next, have, state, hold, bits);
                                 return 2;
                             }
-                            let __v31: c_ulong = unsafe {
+                            let __v30: c_ulong = unsafe {
                                 adler32(0 as c_ulong, core::ptr::null::<u8>(), 0u32)
                             };
                             unsafe {
-                                (*state).check = __v31;
-                                (*strm).adler = __v31;
+                                (*state).check = __v30;
+                                (*strm).adler = __v30;
                                 (*state).mode = TYPE;
                             }
                             // fallthrough
@@ -1526,10 +1440,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     break '__slate_break_0;
                                 }
                                 have = have.wrapping_sub(1);
-                                let __v32: *mut u8 = next;
-                                next = unsafe { __v32.add(1) };
+                                let __v31: *mut u8 = next;
+                                next = unsafe { __v31.add(1) };
                                 hold = hold
-                                    .wrapping_add((unsafe { *__v32 as c_ulong }) << bits);
+                                    .wrapping_add((unsafe { *__v31 as c_ulong }) << bits);
                                 bits = bits.wrapping_add(8);
                             }
                             unsafe {
@@ -1612,10 +1526,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     break '__slate_break_0;
                                 }
                                 have = have.wrapping_sub(1);
-                                let __v35: *mut u8 = next;
-                                next = unsafe { __v35.add(1) };
+                                let __v34: *mut u8 = next;
+                                next = unsafe { __v34.add(1) };
                                 hold = hold
-                                    .wrapping_add((unsafe { *__v35 as c_ulong }) << bits);
+                                    .wrapping_add((unsafe { *__v34 as c_ulong }) << bits);
                                 bits = bits.wrapping_add(8);
                             }
                             if hold & 0xffff != hold >> 16i32 ^ 0xffff {
@@ -1669,27 +1583,13 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                 if copy == 0 {
                                     break '__slate_break_0;
                                 }
-                                #[cfg(any(unix, not(target_arch = "arm")))]
-                                {
-                                    unsafe {
-                                        core::ptr::copy_nonoverlapping(
-                                            ((next as *const ()) as *const core::ffi::c_void)
-                                                as *const u8,
-                                            ((put as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                                            ((copy as size_t) as usize) as usize,
-                                        )
-                                    };
-                                }
-                                #[cfg(all(target_arch = "arm", windows))]
-                                {
-                                    unsafe {
-                                        core::ptr::copy_nonoverlapping(
-                                            (next as *const ()) as *const u8,
-                                            (put as *mut ()) as *mut u8,
-                                            (copy as size_t) as usize,
-                                        )
-                                    };
-                                }
+                                unsafe {
+                                    core::ptr::copy_nonoverlapping(
+                                        next as *const u8,
+                                        put,
+                                        copy as usize,
+                                    )
+                                };
                                 have = have.wrapping_sub(copy);
                                 next = unsafe { next.add(copy as usize) };
                                 left = left.wrapping_sub(copy);
@@ -1717,10 +1617,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     break '__slate_break_0;
                                 }
                                 have = have.wrapping_sub(1);
-                                let __v37: *mut u8 = next;
-                                next = unsafe { __v37.add(1) };
+                                let __v36: *mut u8 = next;
+                                next = unsafe { __v36.add(1) };
                                 hold = hold
-                                    .wrapping_add((unsafe { *__v37 as c_ulong }) << bits);
+                                    .wrapping_add((unsafe { *__v36 as c_ulong }) << bits);
                                 bits = bits.wrapping_add(8);
                             }
                             unsafe {
@@ -1769,19 +1669,19 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v39: *mut u8 = next;
-                                    next = unsafe { __v39.add(1) };
+                                    let __v38: *mut u8 = next;
+                                    next = unsafe { __v38.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v39 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v38 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
-                                let __v41: *mut inflate_state = state;
-                                let __v42: u32 = unsafe { (*__v41).have };
+                                let __v40: *mut inflate_state = state;
+                                let __v41: u32 = unsafe { (*__v40).have };
                                 unsafe {
-                                    (*__v41).have = __v42.wrapping_add(1);
+                                    (*__v40).have = __v41.wrapping_add(1);
                                     *(*state).lens
                                         .as_mut_ptr()
-                                        .offset((order.0[__v42 as usize] as i32) as isize) = BITS!(
+                                        .offset(order.0[__v41 as usize] as isize) = BITS!(
                                         3i32,
                                         hold
                                     ) as u16;
@@ -1789,24 +1689,24 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                 DROPBITS!(3i32, hold, bits);
                             }
                             while (unsafe { (*state).have }) < 19 {
-                                let __v44: *mut inflate_state = state;
-                                let __v45: u32 = unsafe { (*__v44).have };
+                                let __v43: *mut inflate_state = state;
+                                let __v44: u32 = unsafe { (*__v43).have };
                                 unsafe {
-                                    (*__v44).have = __v45.wrapping_add(1);
+                                    (*__v43).have = __v44.wrapping_add(1);
                                     *(*state).lens
                                         .as_mut_ptr()
-                                        .offset((order.0[__v45 as usize] as i32) as isize) = 0;
+                                        .offset(order.0[__v44 as usize] as isize) = 0;
                                 }
                             }
                             unsafe {
                                 (*state).next = (*state).codes.as_mut_ptr();
                             }
-                            let __v47: *const __SlateRecord_inftrees_h_24 = unsafe {
+                            let __v46: *const __SlateRecord_inftrees_h_24 = unsafe {
                                 (*state).next as *const __SlateRecord_inftrees_h_24
                             };
                             unsafe {
-                                (*state).distcode = __v47;
-                                (*state).lencode = __v47;
+                                (*state).distcode = __v46;
+                                (*state).lencode = __v46;
                                 (*state).lenbits = 7;
                             }
                             ret = unsafe {
@@ -1858,19 +1758,19 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v49: *mut u8 = next;
-                                    next = unsafe { __v49.add(1) };
+                                    let __v48: *mut u8 = next;
+                                    next = unsafe { __v48.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v49 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v48 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 if (here.val as i32) < 16 {
                                     DROPBITS__2!(here.bits, hold, bits);
-                                    let __v50: *mut inflate_state = state;
-                                    let __v51: u32 = unsafe { (*__v50).have };
+                                    let __v49: *mut inflate_state = state;
+                                    let __v50: u32 = unsafe { (*__v49).have };
                                     unsafe {
-                                        (*__v50).have = __v51.wrapping_add(1);
-                                        *(*state).lens.as_mut_ptr().add(__v51 as usize) = here.val;
+                                        (*__v49).have = __v50.wrapping_add(1);
+                                        *(*state).lens.as_mut_ptr().add(__v50 as usize) = here.val;
                                     }
                                 } else {
                                     if (here.val as i32) == 16 {
@@ -1879,10 +1779,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                                 break '__slate_break_0;
                                             }
                                             have = have.wrapping_sub(1);
-                                            let __v52: *mut u8 = next;
-                                            next = unsafe { __v52.add(1) };
+                                            let __v51: *mut u8 = next;
+                                            next = unsafe { __v51.add(1) };
                                             hold = hold
-                                                .wrapping_add((unsafe { *__v52 as c_ulong }) << bits);
+                                                .wrapping_add((unsafe { *__v51 as c_ulong }) << bits);
                                             bits = bits.wrapping_add(8);
                                         }
                                         DROPBITS__2!(here.bits, hold, bits);
@@ -1908,10 +1808,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                                     break '__slate_break_0;
                                                 }
                                                 have = have.wrapping_sub(1);
-                                                let __v55: *mut u8 = next;
-                                                next = unsafe { __v55.add(1) };
+                                                let __v54: *mut u8 = next;
+                                                next = unsafe { __v54.add(1) };
                                                 hold = hold
-                                                    .wrapping_add((unsafe { *__v55 as c_ulong }) << bits);
+                                                    .wrapping_add((unsafe { *__v54 as c_ulong }) << bits);
                                                 bits = bits.wrapping_add(8);
                                             }
                                             DROPBITS__2!(here.bits, hold, bits);
@@ -1924,10 +1824,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                                     break '__slate_break_0;
                                                 }
                                                 have = have.wrapping_sub(1);
-                                                let __v57: *mut u8 = next;
-                                                next = unsafe { __v57.add(1) };
+                                                let __v56: *mut u8 = next;
+                                                next = unsafe { __v56.add(1) };
                                                 hold = hold
-                                                    .wrapping_add((unsafe { *__v57 as c_ulong }) << bits);
+                                                    .wrapping_add((unsafe { *__v56 as c_ulong }) << bits);
                                                 bits = bits.wrapping_add(8);
                                             }
                                             DROPBITS__2!(here.bits, hold, bits);
@@ -1948,16 +1848,16 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break;
                                     }
                                     loop {
-                                        let __v61: u32 = copy;
-                                        copy = __v61.wrapping_sub(1);
-                                        if __v61 == 0 {
+                                        let __v60: u32 = copy;
+                                        copy = __v60.wrapping_sub(1);
+                                        if __v60 == 0 {
                                             break;
                                         }
-                                        let __v59: *mut inflate_state = state;
-                                        let __v60: u32 = unsafe { (*__v59).have };
+                                        let __v58: *mut inflate_state = state;
+                                        let __v59: u32 = unsafe { (*__v58).have };
                                         unsafe {
-                                            (*__v59).have = __v60.wrapping_add(1);
-                                            *(*state).lens.as_mut_ptr().add(__v60 as usize) = len
+                                            (*__v58).have = __v59.wrapping_add(1);
+                                            *(*state).lens.as_mut_ptr().add(__v59 as usize) = len
                                                 as u16;
                                         }
                                     }
@@ -2079,10 +1979,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     break '__slate_break_0;
                                 }
                                 have = have.wrapping_sub(1);
-                                let __v64: *mut u8 = next;
-                                next = unsafe { __v64.add(1) };
+                                let __v63: *mut u8 = next;
+                                next = unsafe { __v63.add(1) };
                                 hold = hold
-                                    .wrapping_add((unsafe { *__v64 as c_ulong }) << bits);
+                                    .wrapping_add((unsafe { *__v63 as c_ulong }) << bits);
                                 bits = bits.wrapping_add(8);
                             }
                             if here.op != 0 && (here.op as i32) & 0xf0 == 0 {
@@ -2091,7 +1991,7 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     here = unsafe {
                                         *(*state).lencode
                                             .add(
-                                                ((last.val as i32) as u32)
+                                                (last.val as u32)
                                                     .wrapping_add(
                                                         BITS!((last.bits as i32) + (last.op as i32), hold)
                                                             >> (last.bits as i32),
@@ -2106,10 +2006,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v66: *mut u8 = next;
-                                    next = unsafe { __v66.add(1) };
+                                    let __v65: *mut u8 = next;
+                                    next = unsafe { __v65.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v66 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v65 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 DROPBITS__2!(last.bits, hold, bits);
@@ -2177,10 +2077,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v67: *mut u8 = next;
-                                    next = unsafe { __v67.add(1) };
+                                    let __v66: *mut u8 = next;
+                                    next = unsafe { __v66.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v67 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v66 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 unsafe {
@@ -2220,10 +2120,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     break '__slate_break_0;
                                 }
                                 have = have.wrapping_sub(1);
-                                let __v70: *mut u8 = next;
-                                next = unsafe { __v70.add(1) };
+                                let __v69: *mut u8 = next;
+                                next = unsafe { __v69.add(1) };
                                 hold = hold
-                                    .wrapping_add((unsafe { *__v70 as c_ulong }) << bits);
+                                    .wrapping_add((unsafe { *__v69 as c_ulong }) << bits);
                                 bits = bits.wrapping_add(8);
                             }
                             if (here.op as i32) & 0xf0 == 0 {
@@ -2232,7 +2132,7 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     here = unsafe {
                                         *(*state).distcode
                                             .add(
-                                                ((last.val as i32) as u32)
+                                                (last.val as u32)
                                                     .wrapping_add(
                                                         BITS!((last.bits as i32) + (last.op as i32), hold)
                                                             >> (last.bits as i32),
@@ -2247,10 +2147,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v72: *mut u8 = next;
-                                    next = unsafe { __v72.add(1) };
+                                    let __v71: *mut u8 = next;
+                                    next = unsafe { __v71.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v72 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v71 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 DROPBITS__2!(last.bits, hold, bits);
@@ -2286,10 +2186,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v73: *mut u8 = next;
-                                    next = unsafe { __v73.add(1) };
+                                    let __v72: *mut u8 = next;
+                                    next = unsafe { __v72.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v73 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v72 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 unsafe {
@@ -2367,14 +2267,14 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                                 (*state).length = (*state).length.wrapping_sub(copy);
                                             }
                                             loop {
-                                                let __v75: *mut u8 = put;
-                                                put = unsafe { __v75.add(1) };
+                                                let __v74: *mut u8 = put;
+                                                put = unsafe { __v74.add(1) };
                                                 unsafe {
-                                                    *__v75 = 0;
+                                                    *__v74 = 0;
                                                 }
-                                                let __v77: u32 = copy.wrapping_sub(1);
-                                                copy = __v77;
-                                                if __v77 == 0 {
+                                                let __v76: u32 = copy.wrapping_sub(1);
+                                                copy = __v76;
+                                                if __v76 == 0 {
                                                     break;
                                                 }
                                             }
@@ -2418,16 +2318,16 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                 (*state).length = (*state).length.wrapping_sub(copy);
                             }
                             loop {
-                                let __v78: *mut u8 = from;
-                                from = unsafe { __v78.add(1) };
-                                let __v79: *mut u8 = put;
-                                put = unsafe { __v79.add(1) };
+                                let __v77: *mut u8 = from;
+                                from = unsafe { __v77.add(1) };
+                                let __v78: *mut u8 = put;
+                                put = unsafe { __v78.add(1) };
                                 unsafe {
-                                    *__v79 = *__v78;
+                                    *__v78 = *__v77;
                                 }
-                                let __v81: u32 = copy.wrapping_sub(1);
-                                copy = __v81;
-                                if __v81 == 0 {
+                                let __v80: u32 = copy.wrapping_sub(1);
+                                copy = __v80;
+                                if __v80 == 0 {
                                     break;
                                 }
                             }
@@ -2442,10 +2342,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                             if left == 0 {
                                 break '__slate_break_0;
                             }
-                            let __v82: *mut u8 = put;
-                            put = unsafe { __v82.add(1) };
+                            let __v81: *mut u8 = put;
+                            put = unsafe { __v81.add(1) };
                             unsafe {
-                                *__v82 = (*state).length as u8;
+                                *__v81 = (*state).length as u8;
                             }
                             left = left.wrapping_sub(1);
                             unsafe {
@@ -2460,10 +2360,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v83: *mut u8 = next;
-                                    next = unsafe { __v83.add(1) };
+                                    let __v82: *mut u8 = next;
+                                    next = unsafe { __v82.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v83 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v82 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 out = out.wrapping_sub(left);
@@ -2474,17 +2374,17 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         .wrapping_add(out as c_ulong);
                                 }
                                 if (unsafe { (*state).wrap }) & 4 != 0 && out != 0 {
-                                    let __v85: c_ulong = unsafe {
-                                        UPDATE_CHECK!(
+                                    let __v84: c_ulong = unsafe {
+                                        UPDATE_CHECK__2!(
                                             (*state).check,
                                             put.sub(out as usize),
                                             out,
                                             state
-                                        ) as c_ulong
+                                        )
                                     };
                                     unsafe {
-                                        (*state).check = __v85;
-                                        (*strm).adler = __v85;
+                                        (*state).check = __v84;
+                                        (*strm).adler = __v84;
                                     }
                                 }
                                 out = left;
@@ -2526,10 +2426,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v87: *mut u8 = next;
-                                    next = unsafe { __v87.add(1) };
+                                    let __v86: *mut u8 = next;
+                                    next = unsafe { __v86.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v87 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v86 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 if (unsafe { (*state).wrap }) & 4 != 0
@@ -2805,10 +2705,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     break '__slate_break_0;
                                 }
                                 have = have.wrapping_sub(1);
-                                let __v19: *mut u8 = next;
-                                next = unsafe { __v19.add(1) };
+                                let __v18: *mut u8 = next;
+                                next = unsafe { __v18.add(1) };
                                 hold = hold
-                                    .wrapping_add((unsafe { *__v19 as c_ulong }) << bits);
+                                    .wrapping_add((unsafe { *__v18 as c_ulong }) << bits);
                                 bits = bits.wrapping_add(8);
                             }
                             if hold & 0xffff != hold >> 16i32 ^ 0xffff {
@@ -2862,27 +2762,13 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                 if copy == 0 {
                                     break '__slate_break_0;
                                 }
-                                #[cfg(any(unix, not(target_arch = "arm")))]
-                                {
-                                    unsafe {
-                                        core::ptr::copy_nonoverlapping(
-                                            ((next as *const ()) as *const core::ffi::c_void)
-                                                as *const u8,
-                                            ((put as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                                            ((copy as size_t) as usize) as usize,
-                                        )
-                                    };
-                                }
-                                #[cfg(all(target_arch = "arm", windows))]
-                                {
-                                    unsafe {
-                                        core::ptr::copy_nonoverlapping(
-                                            (next as *const ()) as *const u8,
-                                            (put as *mut ()) as *mut u8,
-                                            (copy as size_t) as usize,
-                                        )
-                                    };
-                                }
+                                unsafe {
+                                    core::ptr::copy_nonoverlapping(
+                                        next as *const u8,
+                                        put,
+                                        copy as usize,
+                                    )
+                                };
                                 have = have.wrapping_sub(copy);
                                 next = unsafe { next.add(copy as usize) };
                                 left = left.wrapping_sub(copy);
@@ -2910,10 +2796,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     break '__slate_break_0;
                                 }
                                 have = have.wrapping_sub(1);
-                                let __v24: *mut u8 = next;
-                                next = unsafe { __v24.add(1) };
+                                let __v23: *mut u8 = next;
+                                next = unsafe { __v23.add(1) };
                                 hold = hold
-                                    .wrapping_add((unsafe { *__v24 as c_ulong }) << bits);
+                                    .wrapping_add((unsafe { *__v23 as c_ulong }) << bits);
                                 bits = bits.wrapping_add(8);
                             }
                             unsafe {
@@ -2962,19 +2848,19 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v26: *mut u8 = next;
-                                    next = unsafe { __v26.add(1) };
+                                    let __v25: *mut u8 = next;
+                                    next = unsafe { __v25.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v26 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v25 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
-                                let __v29: *mut inflate_state = state;
-                                let __v33: u32 = unsafe { (*__v29).have };
+                                let __v28: *mut inflate_state = state;
+                                let __v32: u32 = unsafe { (*__v28).have };
                                 unsafe {
-                                    (*__v29).have = __v33.wrapping_add(1);
+                                    (*__v28).have = __v32.wrapping_add(1);
                                     *(*state).lens
                                         .as_mut_ptr()
-                                        .offset((order.0[__v33 as usize] as i32) as isize) = BITS!(
+                                        .offset(order.0[__v32 as usize] as isize) = BITS!(
                                         3i32,
                                         hold
                                     ) as u16;
@@ -2982,24 +2868,24 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                 DROPBITS!(3i32, hold, bits);
                             }
                             while (unsafe { (*state).have }) < 19 {
-                                let __v34: *mut inflate_state = state;
-                                let __v36: u32 = unsafe { (*__v34).have };
+                                let __v33: *mut inflate_state = state;
+                                let __v35: u32 = unsafe { (*__v33).have };
                                 unsafe {
-                                    (*__v34).have = __v36.wrapping_add(1);
+                                    (*__v33).have = __v35.wrapping_add(1);
                                     *(*state).lens
                                         .as_mut_ptr()
-                                        .offset((order.0[__v36 as usize] as i32) as isize) = 0;
+                                        .offset(order.0[__v35 as usize] as isize) = 0;
                                 }
                             }
                             unsafe {
                                 (*state).next = (*state).codes.as_mut_ptr();
                             }
-                            let __v38: *const __SlateRecord_inftrees_h_24 = unsafe {
+                            let __v37: *const __SlateRecord_inftrees_h_24 = unsafe {
                                 (*state).next as *const __SlateRecord_inftrees_h_24
                             };
                             unsafe {
-                                (*state).distcode = __v38;
-                                (*state).lencode = __v38;
+                                (*state).distcode = __v37;
+                                (*state).lencode = __v37;
                                 (*state).lenbits = 7;
                             }
                             ret = unsafe {
@@ -3051,19 +2937,19 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v40: *mut u8 = next;
-                                    next = unsafe { __v40.add(1) };
+                                    let __v39: *mut u8 = next;
+                                    next = unsafe { __v39.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v40 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v39 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 if (here.val as i32) < 16 {
                                     DROPBITS__2!(here.bits, hold, bits);
-                                    let __v43: *mut inflate_state = state;
-                                    let __v46: u32 = unsafe { (*__v43).have };
+                                    let __v42: *mut inflate_state = state;
+                                    let __v45: u32 = unsafe { (*__v42).have };
                                     unsafe {
-                                        (*__v43).have = __v46.wrapping_add(1);
-                                        *(*state).lens.as_mut_ptr().add(__v46 as usize) = here.val;
+                                        (*__v42).have = __v45.wrapping_add(1);
+                                        *(*state).lens.as_mut_ptr().add(__v45 as usize) = here.val;
                                     }
                                 } else {
                                     if (here.val as i32) == 16 {
@@ -3072,10 +2958,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                                 break '__slate_break_0;
                                             }
                                             have = have.wrapping_sub(1);
-                                            let __v48: *mut u8 = next;
-                                            next = unsafe { __v48.add(1) };
+                                            let __v47: *mut u8 = next;
+                                            next = unsafe { __v47.add(1) };
                                             hold = hold
-                                                .wrapping_add((unsafe { *__v48 as c_ulong }) << bits);
+                                                .wrapping_add((unsafe { *__v47 as c_ulong }) << bits);
                                             bits = bits.wrapping_add(8);
                                         }
                                         DROPBITS__2!(here.bits, hold, bits);
@@ -3101,10 +2987,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                                     break '__slate_break_0;
                                                 }
                                                 have = have.wrapping_sub(1);
-                                                let __v53: *mut u8 = next;
-                                                next = unsafe { __v53.add(1) };
+                                                let __v52: *mut u8 = next;
+                                                next = unsafe { __v52.add(1) };
                                                 hold = hold
-                                                    .wrapping_add((unsafe { *__v53 as c_ulong }) << bits);
+                                                    .wrapping_add((unsafe { *__v52 as c_ulong }) << bits);
                                                 bits = bits.wrapping_add(8);
                                             }
                                             DROPBITS__2!(here.bits, hold, bits);
@@ -3117,10 +3003,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                                     break '__slate_break_0;
                                                 }
                                                 have = have.wrapping_sub(1);
-                                                let __v54: *mut u8 = next;
-                                                next = unsafe { __v54.add(1) };
+                                                let __v53: *mut u8 = next;
+                                                next = unsafe { __v53.add(1) };
                                                 hold = hold
-                                                    .wrapping_add((unsafe { *__v54 as c_ulong }) << bits);
+                                                    .wrapping_add((unsafe { *__v53 as c_ulong }) << bits);
                                                 bits = bits.wrapping_add(8);
                                             }
                                             DROPBITS__2!(here.bits, hold, bits);
@@ -3141,16 +3027,16 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break;
                                     }
                                     loop {
-                                        let __v56: u32 = copy;
-                                        copy = __v56.wrapping_sub(1);
-                                        if __v56 == 0 {
+                                        let __v55: u32 = copy;
+                                        copy = __v55.wrapping_sub(1);
+                                        if __v55 == 0 {
                                             break;
                                         }
-                                        let __v58: *mut inflate_state = state;
-                                        let __v62: u32 = unsafe { (*__v58).have };
+                                        let __v57: *mut inflate_state = state;
+                                        let __v61: u32 = unsafe { (*__v57).have };
                                         unsafe {
-                                            (*__v58).have = __v62.wrapping_add(1);
-                                            *(*state).lens.as_mut_ptr().add(__v62 as usize) = len
+                                            (*__v57).have = __v61.wrapping_add(1);
+                                            *(*state).lens.as_mut_ptr().add(__v61 as usize) = len
                                                 as u16;
                                         }
                                     }
@@ -3272,10 +3158,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     break '__slate_break_0;
                                 }
                                 have = have.wrapping_sub(1);
-                                let __v63: *mut u8 = next;
-                                next = unsafe { __v63.add(1) };
+                                let __v62: *mut u8 = next;
+                                next = unsafe { __v62.add(1) };
                                 hold = hold
-                                    .wrapping_add((unsafe { *__v63 as c_ulong }) << bits);
+                                    .wrapping_add((unsafe { *__v62 as c_ulong }) << bits);
                                 bits = bits.wrapping_add(8);
                             }
                             if here.op != 0 && (here.op as i32) & 0xf0 == 0 {
@@ -3284,7 +3170,7 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     here = unsafe {
                                         *(*state).lencode
                                             .add(
-                                                ((last.val as i32) as u32)
+                                                (last.val as u32)
                                                     .wrapping_add(
                                                         BITS!((last.bits as i32) + (last.op as i32), hold)
                                                             >> (last.bits as i32),
@@ -3299,10 +3185,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v65: *mut u8 = next;
-                                    next = unsafe { __v65.add(1) };
+                                    let __v64: *mut u8 = next;
+                                    next = unsafe { __v64.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v65 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v64 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 DROPBITS__2!(last.bits, hold, bits);
@@ -3370,10 +3256,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v68: *mut u8 = next;
-                                    next = unsafe { __v68.add(1) };
+                                    let __v67: *mut u8 = next;
+                                    next = unsafe { __v67.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v68 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v67 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 unsafe {
@@ -3413,10 +3299,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     break '__slate_break_0;
                                 }
                                 have = have.wrapping_sub(1);
-                                let __v69: *mut u8 = next;
-                                next = unsafe { __v69.add(1) };
+                                let __v68: *mut u8 = next;
+                                next = unsafe { __v68.add(1) };
                                 hold = hold
-                                    .wrapping_add((unsafe { *__v69 as c_ulong }) << bits);
+                                    .wrapping_add((unsafe { *__v68 as c_ulong }) << bits);
                                 bits = bits.wrapping_add(8);
                             }
                             if (here.op as i32) & 0xf0 == 0 {
@@ -3425,7 +3311,7 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                     here = unsafe {
                                         *(*state).distcode
                                             .add(
-                                                ((last.val as i32) as u32)
+                                                (last.val as u32)
                                                     .wrapping_add(
                                                         BITS!((last.bits as i32) + (last.op as i32), hold)
                                                             >> (last.bits as i32),
@@ -3440,10 +3326,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v71: *mut u8 = next;
-                                    next = unsafe { __v71.add(1) };
+                                    let __v70: *mut u8 = next;
+                                    next = unsafe { __v70.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v71 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v70 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 DROPBITS__2!(last.bits, hold, bits);
@@ -3479,10 +3365,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v74: *mut u8 = next;
-                                    next = unsafe { __v74.add(1) };
+                                    let __v73: *mut u8 = next;
+                                    next = unsafe { __v73.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v74 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v73 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 unsafe {
@@ -3560,14 +3446,14 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                                 (*state).length = (*state).length.wrapping_sub(copy);
                                             }
                                             loop {
-                                                let __v76: *mut u8 = put;
-                                                put = unsafe { __v76.add(1) };
+                                                let __v75: *mut u8 = put;
+                                                put = unsafe { __v75.add(1) };
                                                 unsafe {
-                                                    *__v76 = 0;
+                                                    *__v75 = 0;
                                                 }
-                                                let __v80: u32 = copy.wrapping_sub(1);
-                                                copy = __v80;
-                                                if __v80 == 0 {
+                                                let __v79: u32 = copy.wrapping_sub(1);
+                                                copy = __v79;
+                                                if __v79 == 0 {
                                                     break;
                                                 }
                                             }
@@ -3611,16 +3497,16 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                 (*state).length = (*state).length.wrapping_sub(copy);
                             }
                             loop {
-                                let __v84: *mut u8 = from;
-                                from = unsafe { __v84.add(1) };
-                                let __v86: *mut u8 = put;
-                                put = unsafe { __v86.add(1) };
+                                let __v83: *mut u8 = from;
+                                from = unsafe { __v83.add(1) };
+                                let __v85: *mut u8 = put;
+                                put = unsafe { __v85.add(1) };
                                 unsafe {
-                                    *__v86 = *__v84;
+                                    *__v85 = *__v83;
                                 }
-                                let __v88: u32 = copy.wrapping_sub(1);
-                                copy = __v88;
-                                if __v88 == 0 {
+                                let __v87: u32 = copy.wrapping_sub(1);
+                                copy = __v87;
+                                if __v87 == 0 {
                                     break;
                                 }
                             }
@@ -3635,10 +3521,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                             if left == 0 {
                                 break '__slate_break_0;
                             }
-                            let __v89: *mut u8 = put;
-                            put = unsafe { __v89.add(1) };
+                            let __v88: *mut u8 = put;
+                            put = unsafe { __v88.add(1) };
                             unsafe {
-                                *__v89 = (*state).length as u8;
+                                *__v88 = (*state).length as u8;
                             }
                             left = left.wrapping_sub(1);
                             unsafe {
@@ -3653,10 +3539,10 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         break '__slate_break_0;
                                     }
                                     have = have.wrapping_sub(1);
-                                    let __v91: *mut u8 = next;
-                                    next = unsafe { __v91.add(1) };
+                                    let __v90: *mut u8 = next;
+                                    next = unsafe { __v90.add(1) };
                                     hold = hold
-                                        .wrapping_add((unsafe { *__v91 as c_ulong }) << bits);
+                                        .wrapping_add((unsafe { *__v90 as c_ulong }) << bits);
                                     bits = bits.wrapping_add(8);
                                 }
                                 out = out.wrapping_sub(left);
@@ -3667,12 +3553,12 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
                                         .wrapping_add(out as c_ulong);
                                 }
                                 if (unsafe { (*state).wrap }) & 4 != 0 && out != 0 {
-                                    let __v92: c_ulong = unsafe {
-                                        UPDATE_CHECK__2!((*state).check, put.sub(out as usize), out)
+                                    let __v91: c_ulong = unsafe {
+                                        UPDATE_CHECK!((*state).check, put.sub(out as usize), out)
                                     };
                                     unsafe {
-                                        (*state).check = __v92;
-                                        (*strm).adler = __v92;
+                                        (*state).check = __v91;
+                                        (*strm).adler = __v91;
                                     }
                                 }
                                 out = left;
@@ -3752,17 +3638,21 @@ extern "C-unwind" fn inflate(mut strm: *mut z_stream_s, flush: i32) -> i32 {
     }
     if (unsafe { (*state).wrap }) & 4 != 0 && out != 0 {
         #[cfg(not(feature = "no-gzip"))]
-        let __v90: c_ulong = unsafe {
-            UPDATE_CHECK!((*state).check, (*strm).next_out.sub(out as usize), out, state)
-                as c_ulong
+        let __v89: c_ulong = unsafe {
+            UPDATE_CHECK__2!(
+                (*state).check,
+                (*strm).next_out.sub(out as usize),
+                out,
+                state
+            )
         };
         #[cfg(feature = "no-gzip")]
-        let __v90: c_ulong = unsafe {
-            UPDATE_CHECK__2!((*state).check, (*strm).next_out.sub(out as usize), out)
+        let __v89: c_ulong = unsafe {
+            UPDATE_CHECK!((*state).check, (*strm).next_out.sub(out as usize), out)
         };
         unsafe {
-            (*state).check = __v90;
-            (*strm).adler = __v90;
+            (*state).check = __v89;
+            (*strm).adler = __v89;
         }
     }
     unsafe {
@@ -3816,48 +3706,20 @@ extern "C-unwind" fn inflateGetDictionary(
     let state: *mut inflate_state = unsafe { (*strm).state as *mut inflate_state };
     // copy dictionary
     if (unsafe { (*state).whave }) != 0 && !dictionary.is_null() {
-        #[cfg(any(unix, not(target_arch = "arm")))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    (((*state).window.add((*state).wnext as usize) as *const ())
-                        as *const core::ffi::c_void) as *const u8,
-                    ((dictionary as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                    (((*state).whave.wrapping_sub((*state).wnext) as size_t) as usize)
-                        as usize,
-                )
-            };
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    (((*state).window as *const ()) as *const core::ffi::c_void)
-                        as *const u8,
-                    ((dictionary
-                        .add((*state).whave as usize)
-                        .sub((*state).wnext as usize) as *mut ())
-                        as *mut core::ffi::c_void) as *mut u8,
-                    (((*state).wnext as size_t) as usize) as usize,
-                )
-            };
-        }
-        #[cfg(all(target_arch = "arm", windows))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    ((*state).window.add((*state).wnext as usize) as *const ())
-                        as *const u8,
-                    (dictionary as *mut ()) as *mut u8,
-                    ((*state).whave.wrapping_sub((*state).wnext) as size_t) as usize,
-                )
-            };
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    ((*state).window as *const ()) as *const u8,
-                    (dictionary.add((*state).whave as usize).sub((*state).wnext as usize)
-                        as *mut ()) as *mut u8,
-                    ((*state).wnext as size_t) as usize,
-                )
-            };
-        }
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                (*state).window.add((*state).wnext as usize) as *const u8,
+                dictionary,
+                (*state).whave.wrapping_sub((*state).wnext) as usize,
+            )
+        };
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                (*state).window as *const u8,
+                dictionary.add((*state).whave as usize).sub((*state).wnext as usize),
+                (*state).wnext as usize,
+            )
+        };
     }
     if !dictLength.is_null() {
         unsafe {
@@ -4091,40 +3953,20 @@ extern "C-unwind" fn inflateCopy(dest: *mut z_stream_s, source: *mut z_stream_s)
         }
     }
     // copy state
-    #[cfg(any(unix, not(target_arch = "arm")))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                ((source as *const ()) as *const core::ffi::c_void) as *const u8,
-                ((dest as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                ((core::mem::size_of::<z_stream_s>() as size_t) as usize) as usize,
-            )
-        };
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                ((state as *const ()) as *const core::ffi::c_void) as *const u8,
-                ((copy as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                ((core::mem::size_of::<inflate_state>() as size_t) as usize) as usize,
-            )
-        };
-    }
-    #[cfg(all(target_arch = "arm", windows))]
-    {
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (source as *const ()) as *const u8,
-                (dest as *mut ()) as *mut u8,
-                (core::mem::size_of::<z_stream_s>() as size_t) as usize,
-            )
-        };
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                (state as *const ()) as *const u8,
-                (copy as *mut ()) as *mut u8,
-                (core::mem::size_of::<inflate_state>() as size_t) as usize,
-            )
-        };
-    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(
+            source as *const u8,
+            dest as *mut u8,
+            (core::mem::size_of::<z_stream_s>() as size_t) as usize,
+        )
+    };
+    unsafe {
+        core::ptr::copy_nonoverlapping(
+            state as *const u8,
+            copy as *mut u8,
+            (core::mem::size_of::<inflate_state>() as size_t) as usize,
+        )
+    };
     unsafe {
         (*copy).strm = dest;
     }
@@ -4205,27 +4047,13 @@ extern "C-unwind" fn inflateCopy(dest: *mut z_stream_s, source: *mut z_stream_s)
             );
     }
     if !window.is_null() {
-        #[cfg(any(unix, not(target_arch = "arm")))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    (((*state).window as *const ()) as *const core::ffi::c_void)
-                        as *const u8,
-                    ((window as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                    (((*state).whave as size_t) as usize) as usize,
-                )
-            };
-        }
-        #[cfg(all(target_arch = "arm", windows))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    ((*state).window as *const ()) as *const u8,
-                    (window as *mut ()) as *mut u8,
-                    ((*state).whave as size_t) as usize,
-                )
-            };
-        }
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                (*state).window as *const u8,
+                window,
+                (*state).whave as usize,
+            )
+        };
     }
     unsafe {
         (*copy).window = window;

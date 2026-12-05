@@ -3522,17 +3522,17 @@ fn multmodp(a: c_ulong, mut b: c_ulong) -> c_ulong {
 }
 
 #[cfg(all(not(target_env = "gnu"), unix))]
-type __SlateHoist_x2nmodp = off_t;
+type z_off64_t = off_t;
 
 #[cfg(target_env = "gnu")]
-type __SlateHoist_x2nmodp = off64_t;
+type z_off64_t = off64_t;
 
 #[cfg(windows)]
-type __SlateHoist_x2nmodp = i64;
+type z_off64_t = i64;
 
 /// Return x^(n * 2^k) modulo p(x). Requires that x2n_table[] has been
 /// initialized. n must not be negative.
-fn x2nmodp(mut n: __SlateHoist_x2nmodp, mut k: u32) -> c_ulong {
+fn x2nmodp(mut n: z_off64_t, mut k: u32) -> c_ulong {
     let mut p: c_ulong = (1i32 as c_ulong) << 31i32; // x^0 == 1
     while n != 0 {
         if n & 1 != 0 {
@@ -3657,8 +3657,8 @@ extern "C-unwind" fn crc32_z(
                 let __v0: *const u8 = buf;
                 buf = unsafe { __v0.add(1) };
                 crc = crc >> 8i32
-                    ^ (crc_table.0[((crc ^ unsafe { (*__v0 as i32) as c_ulong }) & 0xff)
-                        as usize] as c_ulong);
+                    ^ (crc_table.0[((crc ^ unsafe { *__v0 as c_ulong }) & 0xff) as usize]
+                        as c_ulong);
             }
             // Compute the CRC on as many N z_word_t blocks as are available.
             blks = len / ((5i32 * 8i32) as size_t);
@@ -3804,8 +3804,8 @@ extern "C-unwind" fn crc32_z(
                 let __v1: *const u8 = buf;
                 buf = unsafe { __v1.add(1) };
                 crc = crc >> 8i32
-                    ^ (crc_table.0[((crc ^ unsafe { (*__v1 as i32) as c_ulong }) & 0xff)
-                        as usize] as c_ulong);
+                    ^ (crc_table.0[((crc ^ unsafe { *__v1 as c_ulong }) & 0xff) as usize]
+                        as c_ulong);
             }
             // Compute the CRC on as many N z_word_t blocks as are available.
             blks = len / ((5i32 * 4i32) as size_t);
@@ -3950,43 +3950,43 @@ extern "C-unwind" fn crc32_z(
             let __v8: *const u8 = buf;
             buf = unsafe { __v8.add(1) };
             crc = crc >> 8i32
-                ^ (crc_table.0[((crc ^ unsafe { (*__v8 as i32) as c_ulong }) & 0xff)
-                    as usize] as c_ulong);
+                ^ (crc_table.0[((crc ^ unsafe { *__v8 as c_ulong }) & 0xff) as usize]
+                    as c_ulong);
             let __v9: *const u8 = buf;
             buf = unsafe { __v9.add(1) };
             crc = crc >> 8i32
-                ^ (crc_table.0[((crc ^ unsafe { (*__v9 as i32) as c_ulong }) & 0xff)
-                    as usize] as c_ulong);
+                ^ (crc_table.0[((crc ^ unsafe { *__v9 as c_ulong }) & 0xff) as usize]
+                    as c_ulong);
             let __v10: *const u8 = buf;
             buf = unsafe { __v10.add(1) };
             crc = crc >> 8i32
-                ^ (crc_table.0[((crc ^ unsafe { (*__v10 as i32) as c_ulong }) & 0xff)
-                    as usize] as c_ulong);
+                ^ (crc_table.0[((crc ^ unsafe { *__v10 as c_ulong }) & 0xff) as usize]
+                    as c_ulong);
             let __v11: *const u8 = buf;
             buf = unsafe { __v11.add(1) };
             crc = crc >> 8i32
-                ^ (crc_table.0[((crc ^ unsafe { (*__v11 as i32) as c_ulong }) & 0xff)
-                    as usize] as c_ulong);
+                ^ (crc_table.0[((crc ^ unsafe { *__v11 as c_ulong }) & 0xff) as usize]
+                    as c_ulong);
             let __v12: *const u8 = buf;
             buf = unsafe { __v12.add(1) };
             crc = crc >> 8i32
-                ^ (crc_table.0[((crc ^ unsafe { (*__v12 as i32) as c_ulong }) & 0xff)
-                    as usize] as c_ulong);
+                ^ (crc_table.0[((crc ^ unsafe { *__v12 as c_ulong }) & 0xff) as usize]
+                    as c_ulong);
             let __v13: *const u8 = buf;
             buf = unsafe { __v13.add(1) };
             crc = crc >> 8i32
-                ^ (crc_table.0[((crc ^ unsafe { (*__v13 as i32) as c_ulong }) & 0xff)
-                    as usize] as c_ulong);
+                ^ (crc_table.0[((crc ^ unsafe { *__v13 as c_ulong }) & 0xff) as usize]
+                    as c_ulong);
             let __v14: *const u8 = buf;
             buf = unsafe { __v14.add(1) };
             crc = crc >> 8i32
-                ^ (crc_table.0[((crc ^ unsafe { (*__v14 as i32) as c_ulong }) & 0xff)
-                    as usize] as c_ulong);
+                ^ (crc_table.0[((crc ^ unsafe { *__v14 as c_ulong }) & 0xff) as usize]
+                    as c_ulong);
             let __v15: *const u8 = buf;
             buf = unsafe { __v15.add(1) };
             crc = crc >> 8i32
-                ^ (crc_table.0[((crc ^ unsafe { (*__v15 as i32) as c_ulong }) & 0xff)
-                    as usize] as c_ulong);
+                ^ (crc_table.0[((crc ^ unsafe { *__v15 as c_ulong }) & 0xff) as usize]
+                    as c_ulong);
         }
     }
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -4110,8 +4110,8 @@ extern "C-unwind" fn crc32_z(
         #[cfg(any(not(target_os = "macos"), target_arch = "x86_64"))]
         {
             crc = crc >> 8i32
-                ^ (crc_table.0[((crc ^ unsafe { (*__v17 as i32) as c_ulong }) & 0xff)
-                    as usize] as c_ulong);
+                ^ (crc_table.0[((crc ^ unsafe { *__v17 as c_ulong }) & 0xff) as usize]
+                    as c_ulong);
         }
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
@@ -4135,19 +4135,8 @@ extern "C-unwind" fn crc32(crc: c_ulong, buf: *const u8, len: u32) -> c_ulong {
     crc32_z(crc, buf, len as size_t)
 }
 
-#[cfg(all(not(target_env = "gnu"), unix))]
-type __SlateHoist_crc32_combine_gen64 = off_t;
-
-#[cfg(target_env = "gnu")]
-type __SlateHoist_crc32_combine_gen64 = off64_t;
-
-#[cfg(windows)]
-type __SlateHoist_crc32_combine_gen64 = i64;
-
 #[unsafe(no_mangle)]
-extern "C-unwind" fn crc32_combine_gen64(
-    len2: __SlateHoist_crc32_combine_gen64,
-) -> c_ulong {
+extern "C-unwind" fn crc32_combine_gen64(len2: z_off64_t) -> c_ulong {
     if len2 < 0 {
         return 0;
     }
@@ -4155,15 +4144,13 @@ extern "C-unwind" fn crc32_combine_gen64(
 }
 
 #[cfg(unix)]
-type __SlateParam_crc32_combine_gen_0 = off_t;
+type z_off_t = off_t;
 
 #[cfg(windows)]
-type __SlateParam_crc32_combine_gen_0 = i64;
+type z_off_t = i64;
 
 #[unsafe(no_mangle)]
-extern "C-unwind" fn crc32_combine_gen(
-    len2: __SlateParam_crc32_combine_gen_0,
-) -> c_ulong {
+extern "C-unwind" fn crc32_combine_gen(len2: z_off_t) -> c_ulong {
     #[cfg(not(target_env = "gnu"))]
     {
         return crc32_combine_gen64(len2);
@@ -4186,35 +4173,20 @@ extern "C-unwind" fn crc32_combine_op(
     multmodp(op, crc1 & 0xffffffff) ^ crc2 & 0xffffffff
 }
 
-#[cfg(all(not(target_env = "gnu"), unix))]
-type __SlateHoist_crc32_combine64 = off_t;
-
-#[cfg(target_env = "gnu")]
-type __SlateHoist_crc32_combine64 = off64_t;
-
-#[cfg(windows)]
-type __SlateHoist_crc32_combine64 = i64;
-
 #[unsafe(no_mangle)]
 extern "C-unwind" fn crc32_combine64(
     crc1: c_ulong,
     crc2: c_ulong,
-    len2: __SlateHoist_crc32_combine64,
+    len2: z_off64_t,
 ) -> c_ulong {
     crc32_combine_op(crc1, crc2, crc32_combine_gen64(len2))
 }
-
-#[cfg(unix)]
-type __SlateParam_crc32_combine_2 = off_t;
-
-#[cfg(windows)]
-type __SlateParam_crc32_combine_2 = i64;
 
 #[unsafe(no_mangle)]
 extern "C-unwind" fn crc32_combine(
     crc1: c_ulong,
     crc2: c_ulong,
-    len2: __SlateParam_crc32_combine_2,
+    len2: z_off_t,
 ) -> c_ulong {
     #[cfg(not(target_env = "gnu"))]
     {

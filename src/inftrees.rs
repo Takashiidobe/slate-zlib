@@ -217,8 +217,8 @@ extern "C-unwind" fn inflate_table(
     }
     sym = 0;
     while sym < codes {
-        count.0[unsafe { (*lens.add(sym as usize) as i32) as usize }] = ((count.0[unsafe {
-            (*lens.add(sym as usize) as i32) as usize
+        count.0[unsafe { *lens.add(sym as usize) as usize }] = ((count.0[unsafe {
+            *lens.add(sym as usize) as usize
         }] as i32) + 1) as u16;
         sym = sym.wrapping_add(1);
     }
@@ -289,12 +289,12 @@ extern "C-unwind" fn inflate_table(
     while sym < codes {
         if (unsafe { *lens.add(sym as usize) as i32 }) != 0 {
             let __v8: *mut u16 = unsafe {
-                offs.0.as_mut_ptr().offset((*lens.add(sym as usize) as i32) as isize)
+                offs.0.as_mut_ptr().offset(*lens.add(sym as usize) as isize)
             };
             let __v9: u16 = unsafe { *__v8 };
             unsafe {
                 *__v8 = ((__v9 as i32) + 1) as u16;
-                *work.offset((__v9 as i32) as isize) = sym as u16;
+                *work.offset(__v9 as isize) = sym as u16;
             }
         }
         sym = sym.wrapping_add(1);
@@ -370,24 +370,23 @@ extern "C-unwind" fn inflate_table(
     loop {
         // create table entry
         here.bits = len.wrapping_sub(drop) as u8;
-        if (unsafe { ((*work.add(sym as usize) as i32) as u32).wrapping_add(1) })
-            < r#match {
+        if (unsafe { (*work.add(sym as usize) as u32).wrapping_add(1) }) < r#match {
             here.op = 0i32 as u8;
             here.val = unsafe { *work.add(sym as usize) };
         } else {
-            if (unsafe { (*work.add(sym as usize) as i32) as u32 }) >= r#match {
+            if (unsafe { *work.add(sym as usize) as u32 }) >= r#match {
                 here.op = unsafe {
                     *extra
                         .add(
-                            ((*work.add(sym as usize) as i32) as u32)
-                                .wrapping_sub(r#match) as usize,
+                            (*work.add(sym as usize) as u32).wrapping_sub(r#match)
+                                as usize,
                         ) as u8
                 };
                 here.val = unsafe {
                     *base
                         .add(
-                            ((*work.add(sym as usize) as i32) as u32)
-                                .wrapping_sub(r#match) as usize,
+                            (*work.add(sym as usize) as u32).wrapping_sub(r#match)
+                                as usize,
                         )
                 };
             } else {
@@ -430,9 +429,7 @@ extern "C-unwind" fn inflate_table(
             if len == max {
                 break;
             }
-            len = unsafe {
-                *lens.offset((*work.add(sym as usize) as i32) as isize) as u32
-            };
+            len = unsafe { *lens.offset(*work.add(sym as usize) as isize) as u32 };
         }
         // create new sub-table if needed
         if len > root && huff & mask != low {

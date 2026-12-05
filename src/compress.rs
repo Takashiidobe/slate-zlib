@@ -190,7 +190,7 @@ extern "C-unwind" fn compressBound_z(sourceLen: size_t) -> size_t {
 #[unsafe(no_mangle)]
 extern "C-unwind" fn compressBound(sourceLen: c_ulong) -> c_ulong {
     let bound: size_t = compressBound_z(sourceLen as size_t);
-    #[cfg(any(unix, target_pointer_width = "32"))]
+    #[cfg(any(unix, target_arch = "x86"))]
     {
         return if (bound as c_ulong) != (bound as c_ulong) {
             -1i32 as c_ulong
@@ -198,7 +198,7 @@ extern "C-unwind" fn compressBound(sourceLen: c_ulong) -> c_ulong {
             bound as c_ulong
         };
     }
-    #[cfg(all(target_pointer_width = "64", windows))]
+    #[cfg(not(any(unix, target_arch = "x86")))]
     {
         return if ((bound as c_ulong) as size_t) != bound {
             -1i32 as c_ulong

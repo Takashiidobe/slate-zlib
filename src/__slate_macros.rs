@@ -112,20 +112,6 @@ macro_rules! put_byte__2 {
     };
 }
 
-#[cfg(any(unix, not(target_arch = "arm")))]
-macro_rules! zmemzero {
-    ($dest:expr, $len:expr) => {
-        unsafe {
-            core::ptr::write_bytes(
-                ((($dest) as *mut ()) as *mut core::ffi::c_void) as *mut u8,
-                (0i32 as i32) as u8,
-                (($len) as usize) as usize,
-            )
-        };
-    };
-}
-
-#[cfg(all(target_arch = "arm", windows))]
 macro_rules! zmemzero {
     ($dest:expr, $len:expr) => {
         unsafe {
@@ -134,14 +120,14 @@ macro_rules! zmemzero {
     };
 }
 
-#[cfg(not(any(target_os = "macos", all(target_arch = "arm", windows))))]
+#[cfg(not(target_os = "macos"))]
 macro_rules! zstrerror {
     () => {
-        unsafe { strerror(*slate_support::errno_location() as i32) as *mut c_char }
+        unsafe { strerror(*slate_support::errno_location()) as *mut c_char }
     };
 }
 
-#[cfg(any(target_os = "macos", all(target_arch = "arm", windows)))]
+#[cfg(target_os = "macos")]
 macro_rules! zstrerror {
     () => {
         unsafe { strerror(*slate_support::errno_location()) }

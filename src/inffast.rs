@@ -610,7 +610,7 @@ extern "C-unwind" fn inflate_fast(strm: *mut z_stream_s, start: u32) {
                                     // 2nd level distance code
                                     here = unsafe {
                                         dcode
-                                            .offset(((*here).val as i32) as isize)
+                                            .offset((*here).val as isize)
                                             .add(
                                                 (hold & ((1u32 << op).wrapping_sub(1) as c_ulong)) as usize,
                                             )
@@ -632,7 +632,7 @@ extern "C-unwind" fn inflate_fast(strm: *mut z_stream_s, start: u32) {
                             // 2nd level length code
                             here = unsafe {
                                 lcode
-                                    .offset(((*here).val as i32) as isize)
+                                    .offset((*here).val as isize)
                                     .add(
                                         (hold & ((1u32 << op).wrapping_sub(1) as c_ulong)) as usize,
                                     )

@@ -10,7 +10,7 @@ macro_rules! MAX_DIST {
     };
 }
 
-#[cfg(all(not(any(target_os = "macos", target_os = "linux")), feature = "zlib-debug"))]
+#[cfg(all(any(target_os = "android", windows), feature = "zlib-debug"))]
 macro_rules! Tracecv__2 {
     ($c:expr, $x__0:expr, $x__1:expr $(, $x:expr)*) => {
         let __v: bool = if (unsafe { z_verbose }) > 1 {
@@ -26,7 +26,7 @@ macro_rules! Tracecv__2 {
     };
 }
 
-#[cfg(not(all(not(any(target_os = "macos", target_os = "linux")), feature = "zlib-debug")))]
+#[cfg(not(all(any(target_os = "android", windows), feature = "zlib-debug")))]
 macro_rules! Tracecv__2 {
     ($($tokens:tt)*) => {};
 }
@@ -323,11 +323,6 @@ mod __slate_oldnames {
     unsafe extern "C" {}
 }
 
-#[cfg(all(target_arch = "arm", windows, not(feature = "zlib-debug")))]
-unsafe extern "C" {
-    fn memcpy(arg0: *mut (), arg1: *const (), arg2: size_t) -> *mut ();
-}
-
 #[cfg(all(target_os = "freebsd", feature = "zlib-debug"))]
 unsafe extern "C" {
     static mut __stderrp: *mut slate_support::FILE;
@@ -591,15 +586,14 @@ unsafe impl<T> Sync for __SlateConst<T> {}
 
 #[cfg(all(target_os = "freebsd", feature = "zlib-debug"))]
 fn __sbmaskrune(_c: i32, _f: c_ulong) -> i32 {
-    let __v0: u64 = if _c < 0 || _c >= unsafe { __mb_sb_limit } {
-        0
+    (if _c < 0 || _c >= unsafe { __mb_sb_limit } {
+        0 as c_ulong
     } else {
         (unsafe {
             *((*__getCurrentRuneLocale()).__runetype.as_ptr() as *const c_ulong)
                 .offset(_c as isize)
         }) & _f
-    };
-    __v0 as i32
+    }) as i32
 }
 
 #[cfg(all(target_os = "freebsd", feature = "zlib-debug"))]
@@ -3363,7 +3357,7 @@ static static_bl_desc: __SlateConst<static_tree_desc_s> = __SlateConst(
     },
 );
 
-#[cfg(any(target_os = "freebsd", all(not(any(target_os = "freebsd", all(target_arch = "arm", windows))), not(feature = "zlib-debug"))))]
+#[cfg(any(target_os = "freebsd", all(not(target_os = "freebsd"), not(feature = "zlib-debug"))))]
 use slate_support::memcpy;
 
 #[cfg(all(target_arch = "aarch64", target_os = "freebsd"))]
@@ -3452,16 +3446,14 @@ fn gen_codes(tree: *mut ct_data_s, max_code: i32, bl_count: *mut u16) {
     // The distribution counts are first used to generate the code values
     // without bit reversal.
     for bits in 1i32..(15i32 + 1) {
-        code = code
-            .wrapping_add(
-                unsafe { (*bl_count.offset((bits - 1) as isize) as i32) as u32 },
-            ) << 1i32;
+        code = code.wrapping_add(unsafe { *bl_count.offset((bits - 1) as isize) as u32 })
+            << 1i32;
         next_code.0[bits as usize] = code as u16;
     }
     // Check that the bit counts in bl_count are consistent. The last code
     // must be all ones.
     Assert!(
-        code.wrapping_add(unsafe { (*bl_count.add(15) as i32) as u32 }).wrapping_sub(1)
+        code.wrapping_add(unsafe { *bl_count.add(15) as u32 }).wrapping_sub(1)
             == (((1i32 << 15i32) - 1) as u32),
         c"inconsistent bit counts".as_ptr() as *mut c_char
     );
@@ -3678,8 +3670,7 @@ fn gen_bitlen(s: *mut internal_state, desc: *mut tree_desc_s) {
     while h < 2 * (256 + 1 + 29) + 1 {
         n = unsafe { *(*s).heap.as_mut_ptr().offset(h as isize) };
         bits = (unsafe {
-            (*tree.offset(((*tree.offset(n as isize)).dl.dad as i32) as isize)).dl.len
-                as i32
+            (*tree.offset((*tree.offset(n as isize)).dl.dad as isize)).dl.len as i32
         }) + 1;
         if bits > max_length {
             bits = max_length;
@@ -3782,12 +3773,8 @@ fn gen_bitlen(s: *mut internal_state, desc: *mut tree_desc_s) {
                     (*s).opt_len = (*s).opt_len
                         .wrapping_add(
                             (bits as c_ulong)
-                                .wrapping_sub(
-                                    ((*tree.offset(m as isize)).dl.len as i32) as c_ulong,
-                                )
-                                .wrapping_mul(
-                                    ((*tree.offset(m as isize)).fc.freq as i32) as c_ulong,
-                                ),
+                                .wrapping_sub((*tree.offset(m as isize)).dl.len as c_ulong)
+                                .wrapping_mul((*tree.offset(m as isize)).fc.freq as c_ulong),
                         );
                     (*tree.offset(m as isize)).dl.len = bits as u16;
                 }
@@ -3861,9 +3848,7 @@ fn build_tree(s: *mut internal_state, desc: *mut tree_desc_s) {
         if !stree.is_null() {
             unsafe {
                 (*s).static_len = (*s).static_len
-                    .wrapping_sub(
-                        ((*stree.offset(node as isize)).dl.len as i32) as c_ulong,
-                    );
+                    .wrapping_sub((*stree.offset(node as isize)).dl.len as c_ulong);
             }
         }
         // node is 0 or 1 so it does not have extra bits
@@ -4245,8 +4230,7 @@ fn build_bl_tree(s: *mut internal_state) -> i32 {
         if (unsafe {
             (*(*s).bl_tree
                 .as_mut_ptr()
-                .offset((bl_order.0[max_blindex as usize] as i32) as isize)).dl.len
-                as i32
+                .offset(bl_order.0[max_blindex as usize] as isize)).dl.len as i32
         }) != 0 {
             break;
         }
@@ -4366,7 +4350,7 @@ fn send_all_trees(s: *mut internal_state, lcodes: i32, dcodes: i32, blcodes: i32
                     s,
                     (*(*s).bl_tree
                         .as_mut_ptr()
-                        .offset((bl_order.0[rank as usize] as i32) as isize)).dl.len,
+                        .offset(bl_order.0[rank as usize] as isize)).dl.len,
                     3i32
                 );
             }
@@ -4385,8 +4369,7 @@ fn send_all_trees(s: *mut internal_state, lcodes: i32, dcodes: i32, blcodes: i32
                 unsafe {
                     (*(*s).bl_tree
                         .as_mut_ptr()
-                        .offset((bl_order.0[rank as usize] as i32) as isize)).dl.len
-                        as i32
+                        .offset(bl_order.0[rank as usize] as isize)).dl.len as i32
                 },
                 3i32,
             );
@@ -4460,28 +4443,13 @@ extern "C-unwind" fn _tr_stored_block(
     put_short__2!(s, stored_len as u16);
     put_short__2!(s, !stored_len as u16);
     if stored_len != 0 {
-        #[cfg(any(unix, not(target_arch = "arm")))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    (((buf as *mut u8) as *const ()) as *const core::ffi::c_void)
-                        as *const u8,
-                    (((*s).pending_buf.add((*s).pending as usize) as *mut ())
-                        as *mut core::ffi::c_void) as *mut u8,
-                    ((stored_len as size_t) as usize) as usize,
-                )
-            };
-        }
-        #[cfg(all(target_arch = "arm", windows))]
-        {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    ((buf as *mut u8) as *const ()) as *const u8,
-                    ((*s).pending_buf.add((*s).pending as usize) as *mut ()) as *mut u8,
-                    (stored_len as size_t) as usize,
-                )
-            };
-        }
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                (buf as *mut u8) as *const u8,
+                (*s).pending_buf.add((*s).pending as usize),
+                stored_len as usize,
+            )
+        };
     }
     unsafe {
         (*s).pending = (*s).pending.wrapping_add(stored_len);
@@ -4594,7 +4562,7 @@ fn compress_block(
                     c" '%c' ".as_ptr() as *mut c_char,
                     lc
                 );
-                #[cfg(all(any(target_os = "macos", target_os = "linux"), feature = "zlib-debug"))]
+                #[cfg(all(not(target_os = "android"), unix, feature = "zlib-debug"))]
                 {
                     Tracecv!(
                         (unsafe { slate_support::isgraph(lc) }) != 0,

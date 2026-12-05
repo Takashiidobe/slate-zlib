@@ -51,17 +51,21 @@ struct z_stream_s {
     reserved: c_ulong,
 }
 
+#[cfg(all(not(target_env = "gnu"), unix))]
+type z_off64_t = off_t;
+
+#[cfg(target_env = "gnu")]
+type z_off64_t = off64_t;
+
+#[cfg(windows)]
+type z_off64_t = i64;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct gzFile_s {
     have: u32,
     next: *mut u8,
-    #[cfg(all(not(target_env = "gnu"), unix))]
-    pos: off_t,
-    #[cfg(target_env = "gnu")]
-    pos: off64_t,
-    #[cfg(windows)]
-    pos: i64,
+    pos: z_off64_t,
 }
 
 #[cfg(not(feature = "no-gzcompress"))]
@@ -80,23 +84,13 @@ struct __SlateRecord_gzguts_h_170 {
     junk: i32,
     how: i32,
     again: i32,
-    #[cfg(all(not(target_env = "gnu"), unix))]
-    start: off_t,
-    #[cfg(target_env = "gnu")]
-    start: off64_t,
-    #[cfg(windows)]
-    start: i64,
+    start: z_off64_t,
     eof: i32,
     past: i32,
     level: i32,
     strategy: i32,
     reset: i32,
-    #[cfg(all(not(target_env = "gnu"), unix))]
-    skip: off_t,
-    #[cfg(target_env = "gnu")]
-    skip: off64_t,
-    #[cfg(windows)]
-    skip: i64,
+    skip: z_off64_t,
     err: i32,
     msg: *mut c_char,
     strm: z_stream_s,
@@ -121,12 +115,7 @@ extern "C-unwind" fn gzclose(file: *mut gzFile_s) -> i32 {
         return -2;
     }
     let state: *mut __SlateRecord_gzguts_h_170 = file as *mut __SlateRecord_gzguts_h_170;
-    let __v0: i32 = if (unsafe { (*state).mode }) == 7247 {
-        unsafe { gzclose_r(file) }
-    } else {
-        unsafe { gzclose_w(file) }
-    };
-    __v0
+    unsafe { if (*state).mode == 7247 { gzclose_r(file) } else { gzclose_w(file) } }
 }
 
 #[cfg(feature = "no-gzcompress")]
